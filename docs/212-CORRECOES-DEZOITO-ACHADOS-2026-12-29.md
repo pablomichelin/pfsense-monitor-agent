@@ -69,3 +69,5 @@ A credencial antiga de bootstrap está desativada e a tentativa controlada retor
 Revisor final independente aprovou explicitamente os commits `d8ab088` + `5e00384`, inclusive o orçamento de workers e o artefato publicado, sem novos bloqueios de código. Seus limites quanto a login de produção e rollout permanecem explícitos. A coordenação concluiu posteriormente o DR STACK PASS com prova real no 220.
 
 Recursos descartáveis de QA do Mac (perfil Colima exclusivo, contêineres/rede/banco, dependências e dist gerados), temporários do laboratório e builder exclusivo do 221 removidos. Contexto Docker original `colima` preservado. Permanecem o código final, este relatório, [recibos selecionados](212-RECIBOS-VALIDACAO-2026-12-29.txt), artefato publicado e backups operacionais. Imagens anteriores de rollback mantidas.
+
+O escopo por identidade, incluindo as oito exclusões, foi preservado somente no backup privado do 221 (`backups/predeploy-fix18-20261229/fleet-scope.private.json`), para permitir retomar o envio autorizado quando o acesso vigente estiver disponível. A elegibilidade e o heartbeat devem ser conferidos novamente antes do envio.

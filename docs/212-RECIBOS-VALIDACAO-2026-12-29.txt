@@ -100,16 +100,16 @@ PASS native Normal mode preserved
 PASS native fresh accepted heartbeat
 
 === prod-deploy-final.log ===
- Container monitor-pfsense-api-1 Recreate 
- Container monitor-pfsense-api-1 Recreated 
- Container monitor-pfsense-web-1 Recreate 
- Container monitor-pfsense-web-1 Recreated 
- Container monitor-pfsense-api-1 Starting 
- Container monitor-pfsense-api-1 Started 
- Container monitor-pfsense-api-1 Waiting 
- Container monitor-pfsense-api-1 Healthy 
- Container monitor-pfsense-web-1 Starting 
- Container monitor-pfsense-web-1 Started 
+ Container monitor-pfsense-api-1 Recreate
+ Container monitor-pfsense-api-1 Recreated
+ Container monitor-pfsense-web-1 Recreate
+ Container monitor-pfsense-web-1 Recreated
+ Container monitor-pfsense-api-1 Starting
+ Container monitor-pfsense-api-1 Started
+ Container monitor-pfsense-api-1 Waiting
+ Container monitor-pfsense-api-1 Healthy
+ Container monitor-pfsense-web-1 Starting
+ Container monitor-pfsense-web-1 Started
 2026/12/29 03:46:01 [notice] 99026#99026: signal process started
 {'ok': True, 'database': 'up', 'service': 'monitor-pfsense-api', 'version': '0.14.5', 'time': '2026-12-29T03:46:01.440Z'}
 PASS runtime Web1.16.3
