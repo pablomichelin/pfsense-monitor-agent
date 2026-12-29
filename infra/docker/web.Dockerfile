@@ -5,6 +5,8 @@ RUN npm ci
 
 FROM node:22-alpine AS builder
 WORKDIR /app
+# Next reserves one CPU; keep two build workers on the shared controller host.
+ARG CIRCLE_NODE_TOTAL=3
 COPY --from=deps /app/node_modules ./node_modules
 COPY apps/web ./
 RUN npm run build
