@@ -1,12 +1,16 @@
 # Leitura Inicial
 
-## Correção dos 18 achados — candidato validado em 29/12/2026
+## Correção dos 18 achados — publicada em 29/12/2026
 
-API **0.14.5**, painel **1.16.3** e package **0.5.41** preparados para publicação autorizada. Os dez agentes reconferiram a base `31e3d9e`; os 18 problemas persistiam. A implementação foi dividida em seis blocos e recebeu revisão cruzada, incluindo retorno por concorrência de comandos e transição do wrapper antigo. PostgreSQL 17, navegador real, SMTP/TLS local e shell/PHP nativos no pfSense foram usados conforme cada fluxo. O esquema mantém as 44 migrations existentes.
+API **0.14.5** e painel **1.16.3** ativos no 221, com quatro serviços saudáveis e HTTPS externo conferido. Código publicado em `d8ab088`, seguido de `5e00384` para limitar o build Next a dois workers no host compartilhado. O package **0.5.41** está publicado, com checksum público conferido, e instalado no laboratório CE 2.9.2: serviço ativo e heartbeat 2xx fresco confirmado antes e depois do deploy.
 
-No navegador foram comprovados login/MFA com cookie de dez minutos, entrega dos códigos de recuperação, alerta reconhecido/resolvido refletido em outra sessão por SSE, campos nullable, preservação da desativação do cliente, edição durante salvamento, Light e largura móvel. O salvamento de clientes usa feedback no mesmo endereço, preservando o rascunho no App Router. O package tem checksum conferido e Makefile/manifesto 32/32.
+Os dez agentes reconferiram a base `31e3d9e`; os 18 problemas persistiam. Os seis blocos corrigidos receberam revisão cruzada e a integração foi aprovada. PostgreSQL 17, Chrome real, SMTP/TLS em loopback e shell/PHP nativos cobriram os fluxos afetados. Mantidas as 44 migrations. Cliente inativo e rascunho durante envio, Light, alerta entre duas sessões por SSE e MFA com cookie de dez minutos comprovados no navegador de QA. Makefile/manifesto 32/32 e artefato comparado à fonte.
 
-Backup PostgreSQL anterior preservado e recuperação cifrada externa comprovada no 220. Corrigida a readiness dos verificadores DR para aguardar TCP após initdb. **Esta seção registra o candidato; a ativação do controlador e os resultados do canário/frota serão acrescentados após a execução.** Oito firewalls historicamente excluídos continuam preservados por identidade. [Relatório desta entrega](docs/212-CORRECOES-DEZOITO-ACHADOS-2026-12-29.md).
+Primeira ativação falhou por permissões 600 herdadas no build; a versão anterior foi restaurada e os 69 arquivos públicos alterados tiveram os modos Git recompostos antes do rebuild. Corrigido também o override local: nginx declarado passa a coincidir com o endereço real `.2`; API fixa `.5` para evitar ocupar `.3` reservado ao painel. Banco conserva `.4`, contêiner e início anteriores. Backup das configurações e imagens anteriores preservado. A alteração preexistente de `AGENTS.md` permaneceu intacta.
+
+Backup PostgreSQL prévio e conjunto DR `dr-20261229T034654Z-d6b0e1a132f848dc` recebidos/restaurados no 220. Quatro imagens cifradas conferidas e importadas; **DR STACK PASS** comprovou banco restaurado, imagens exatas, boot API/web/nginx e limpeza dos recursos isolados. O 220 fica na mesma LAN.
+
+**Limite atual:** distribuição aos demais firewalls e conferência autenticada em produção aguardam a localização da credencial administrativa vigente. Bootstrap antigo está desativado e retornou 401; não houve bypass. Somente LAB foi instalado nesta rodada; nenhum lote foi enfileirado. Os oito excluídos foram preservados por identidade, com zero comandos novos. [Relatório desta entrega](docs/212-CORRECOES-DEZOITO-ACHADOS-2026-12-29.md).
 
 ## Candidato do controlador em 26/11/2026
 

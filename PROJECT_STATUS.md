@@ -2,15 +2,17 @@
 
 Última atualização em **29/12/2026**.
 
-## Entrega em publicação
+## Entrega publicada
 
-| Componente | Runtime anterior conferido | Candidato validado |
-|---|---|---|
-| API | 0.14.3 | 0.14.5 |
-| Painel | 1.16.1 | 1.16.3 |
-| Package | 0.5.35 | 0.5.41 |
+| Componente | Estado comprovado em 29/12/2026 |
+|---|---|
+| API | 0.14.5 ativa, saúde e PostgreSQL aprovados |
+| Painel | 1.16.3 ativo, login HTTPS externo aprovado |
+| Package | 0.5.41 publicado e instalado no LAB CE 2.9.2, heartbeat 2xx confirmado |
 
-18/18 achados da revisão de dez agentes corrigidos na fonte e aprovados por revisão independente. Validação integrada com PostgreSQL 17 e navegador real, SMTP/TLS em loopback e pfSense/FreeBSD nativo. Nenhuma migration adicionada. Backup anterior e recuperação cifrada no 220 comprovados. A ativação e o rollout serão registrados após sua confirmação. Oito excluídos da frota preservados. Detalhes em `docs/212-CORRECOES-DEZOITO-ACHADOS-2026-12-29.md`.
+Código `d8ab088` + `5e00384`, sincronizado por pull no 221. Quatro serviços saudáveis. 18/18 achados corrigidos na fonte e aprovados por revisão independente. Validação integrada com PostgreSQL 17 e navegador real, SMTP/TLS em loopback e pfSense/FreeBSD nativo. Nenhuma migration adicionada. Backup anterior e recuperação cifrada dos dados no 220 comprovados; boot integral com imagens exatas e limpeza isolada aprovado (DR STACK PASS). Incidentes de permissão de build e conflito do override resolvidos antes da ativação final.
+
+**Ainda bloqueado:** login autenticado na produção e distribuição aos outros firewalls aguardam a localização da credencial administrativa atual. O bootstrap antigo está desativado; nenhum lote foi enviado. Oito excluídos preservados e zero comandos novos. Detalhes em `docs/212-CORRECOES-DEZOITO-ACHADOS-2026-12-29.md`.
 
 Continuam fora desta entrega: contagens válidas por métrica no ramo de laboratório, recuperação histórica e retomada durável de notificações após reinício, conforme decisões anteriores. Custódia geográfica do DR continua pendente; o 220 está na mesma LAN.
 

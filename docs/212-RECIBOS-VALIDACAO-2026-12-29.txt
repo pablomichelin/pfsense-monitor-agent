@@ -1,0 +1,131 @@
+PFS Monitor — Recibos selecionados da entrega 29/12/2026
+Fonte runtime: d8ab088 + 5e00384. Dados de QA sintéticos.
+Este arquivo preserva saídas de validação; limites e falhas intermediárias estão no relatório 212.
+
+=== api-compiled-return.log ===
+[Nest] 31836  - 12/29/2026, 12:29:05 AM     LOG [NodeCommandsService] expired 1 node commands reason=interval
+[Nest] 31836  - 12/29/2026, 12:29:05 AM     LOG [NodeCommandsService] expired 1 node commands reason=interval
+[Nest] 31836  - 12/29/2026, 12:29:05 AM     LOG [NodeCommandsService] expired 0 node commands reason=interval
+✔ concurrent results publish both terminal commands in the batch summary (1.818542ms)
+✔ standalone reconciler keeps the existing cancelled and expired accounting (0.169333ms)
+✔ a batch still has an active status when a command is pending (0.103833ms)
+✔ cancellation rolls back the command and audit if batch reconciliation fails (0.632833ms)
+✔ expiry updates the command before locking and counting the batch in the same transaction (0.725959ms)
+✔ expiry rolls back after batch write failure and the next scan can complete it (0.242959ms)
+✔ expiry skips batch aggregation when another command transition wins (0.148ms)
+[Nest] 31837  - 12/29/2026, 12:29:04 AM     LOG [NodeCommandsService] expired 0 node commands reason=interval
+[Nest] 31837  - 12/29/2026, 12:29:04 AM     LOG [NodeCommandsService] expired 0 node commands reason=interval
+✔ cancel wins over concurrent succeeded without account or duplicate audit writes (1.53325ms)
+✔ cancel wins over concurrent failed without account or duplicate audit writes (0.709708ms)
+✔ local_user_delete: cancellation reconciles the winning revocation exactly once (0.288625ms)
+✔ local_user_disable: cancellation reconciles the winning revocation exactly once (0.140375ms)
+✔ result wins over cancellation: cancellation reports conflict without overwriting result (0.414833ms)
+✔ two simultaneous opposite results reconcile exactly one account transition (0.170708ms)
+✔ expiry CAS loser does not fail an account whose command was cancelled concurrently (0.720541ms)
+✔ stale expiry snapshot does not overwrite a completed result or scrub newer payload (0.123917ms)
+✔ late results also use CAS: opposite late result wins once (0.209917ms)
+✔ historical late result cannot change the account owned by a newer command (0.136166ms)
+✔ backup follow-up runs once after winning result commits (0.146375ms)
+✔ retry worker cannot overwrite cancellation from a stale failed snapshot (0.235958ms)
+✔ a pickup cannot overwrite a defer committed after the command was read (0.243125ms)
+✔ A03: mixed batch refuses reset before writing any account, including backup follow-up (0.904709ms)
+✔ A03: authorized reset follows the planned command, create-only needs no reset grant (0.361541ms)
+✔ A04: client role cannot change detached scopes and getter reports real active binding (0.390167ms)
+✔ A05: the fifth bad factor burns the challenge and stays burned (0.786083ms)
+✔ A05: user budget spans parallel challenges and blocks valid factor after 12 failures (0.743542ms)
+✔ A05: concurrent recovery responses are one-shot across all challenges (0.17425ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 256.46375
+
+=== cadastros-browser-return2.log ===
+✔ node and site actions send explicit empty fields and leave omissions untouched (43.654958ms)
+✔ client action sends only edited fields and preserves legacy forms and intentional status changes (11.551458ms)
+✔ client editor renders original values and refreshes untouched status while a name draft survives (16.721959ms)
+✔ client editor preserves newer drafts and other clients on return (10.633375ms)
+✔ client editor preserves newer drafts and other clients on success redirect (9.807542ms)
+✔ client editor preserves newer drafts and other clients on error redirect (8.445791ms)
+✔ client editor preserves newer drafts and other clients on transport error (8.796959ms)
+✔ returning to the old value during a save remains a new draft after the response (7.137959ms)
+✔ successful unchanged save clears only the submitted draft (9.868ms)
+✔ prepare installation GET retains Light, selected firewall and filter context (19.492ms)
+✔ draft guard permits React actions with implicit GET and still protects GET navigation (7.277792ms)
+✔ inline client save returns feedback without navigating and preserves omitted status (15.023208ms)
+✔ backups incluem páginas além de 1000, sem duplicar IDs durante alterações concorrentes (23.509125ms)
+✔ backups falham visivelmente quando o cursor entra em ciclo (4.438875ms)
+✔ selecionar todos preserva vínculo indisponível até remoção explícita e informa alterações (14.547083ms)
+✔ cliente com permissão de excluir e sem permissão de editar mantém exclusão disponível (14.416708ms)
+✔ escopo alterado bloqueia troca de usuário e vínculo inválido bloqueia submissão (37.465042ms)
+✔ revogação de sessão dispara nova busca ao mudar o identificador da ação (22.202875ms)
+✔ páginas de usuários limpam a seleção e só consultam sessões de usuários visíveis (35.914333ms)
+✔ trocar de usuário invalida a resposta antiga antes de executar o próximo efeito (18.140042ms)
+✔ permissão de excluir usuário não depende da permissão de editar (14.919042ms)
+✔ navegação entre ativos e inativos protege edição; URL de seleção sincroniza ficha (21.10475ms)
+✔ diagnóstico de bootstrap protege URLs com aspas e preserva cursor ao trocar modo (1.976083ms)
+✔ sessões expiradas não contam como ativas e não oferecem revogação (10.225167ms)
+✔ detalhe do firewall compartilha precheck seguro com a tela bootstrap (4.788708ms)
+✔ abas do detalhe mantêm todos os painéis ARIA e montam conteúdo apenas da aba ativa (2.668083ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 355.677416
+
+> @monitor-pfsense/web@1.16.3 typecheck
+> tsc --noEmit --incremental false
+
+
+=== ui-pending-final.log ===
+REQUEST /admin/clientes true
+PASS browser preserves edits made while save is pending
+PASS browser installation retains Light
+PASS mobile viewport and no page errors
+
+=== ui-sse-mfa-final.log ===
+PASS two independent browser sessions: acknowledge/resolve, SSE alert_changed, visible refresh
+PASS real MFA enrollment, recovery code delivery, 10-minute Secure/HttpOnly challenge and completed login
+
+=== native-install.log ===
+monitor_pfsense_agent is running as pid 5132.
+PASS native installed version0.5.41
+PASS native Normal mode preserved
+PASS native fresh accepted heartbeat
+
+=== prod-deploy-final.log ===
+ Container monitor-pfsense-api-1 Recreate 
+ Container monitor-pfsense-api-1 Recreated 
+ Container monitor-pfsense-web-1 Recreate 
+ Container monitor-pfsense-web-1 Recreated 
+ Container monitor-pfsense-api-1 Starting 
+ Container monitor-pfsense-api-1 Started 
+ Container monitor-pfsense-api-1 Waiting 
+ Container monitor-pfsense-api-1 Healthy 
+ Container monitor-pfsense-web-1 Starting 
+ Container monitor-pfsense-web-1 Started 
+2026/12/29 03:46:01 [notice] 99026#99026: signal process started
+{'ok': True, 'database': 'up', 'service': 'monitor-pfsense-api', 'version': '0.14.5', 'time': '2026-12-29T03:46:01.440Z'}
+PASS runtime Web1.16.3
+PASS four production services healthy
+AGENTS.md: OK
+
+=== production-proof.log ===
+{"migrations":44,"lab":"0.5.41","heartbeat_age_seconds":3,"excluded_nodes":8,"new_commands_for_excluded":0}
+
+=== dr-postdeploy.log ===
+Result=success
+ExecMainStatus=0
+ActiveState=inactive
+
+=== production-images-backup.log ===
+{"images": 4, "encrypted_bytes": 711456332, "sha256": "449de30ce262e06bd9e8d0da685bc8c7f57fb39547e35c8991a05b3b3d2506c6", "remote": "/var/backups/monitor-pfsense-dr/images/runtime-api0145-web1163.tar.gpg"}
+
+=== dr-stack-final.log ===
+DR STACK PASS (restored database, exact images, API/web/nginx; cleaned)
