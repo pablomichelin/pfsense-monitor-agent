@@ -13,24 +13,24 @@ export class UpdateNodeDto {
   @IsOptional()
   @IsString()
   @MaxLength(255)
-  display_name?: string;
+  display_name?: string | null;
 
   /** IP(s) de gerenciamento; multiplas IPs separadas por virgula (como no heartbeat). */
   @IsOptional()
   @IsString()
   @MaxLength(512)
-  management_ip?: string;
+  management_ip?: string | null;
 
   /** IP(s) WAN; multiplas IPs separadas por virgula (como no heartbeat). */
   @IsOptional()
   @IsString()
   @MaxLength(512)
-  wan_ip?: string;
+  wan_ip?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(512)
-  remote_access_url?: string;
+  remote_access_url?: string | null;
 
   @IsOptional()
   @IsString()
@@ -45,5 +45,5 @@ export class UpdateNodeDto {
   @IsOptional()
   @IsString()
   @MaxLength(32)
-  ha_role?: string;
+  ha_role?: string | null;
 }

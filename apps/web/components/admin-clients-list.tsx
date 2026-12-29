@@ -37,6 +37,9 @@ export function useAdminDraftGuard(dirty: boolean) {
     };
     const submit = (event: SubmitEvent) => {
       if (!dirtyRef.current || !(event.target instanceof HTMLFormElement) || event.target.method.toLowerCase() !== 'get') return;
+      // Actions de função do React usam um action javascript: e podem deixar
+      // form.method no padrão GET. São salvamentos, não navegação de filtro.
+      if (event.target.getAttribute('action')?.startsWith('javascript:')) return;
       if (!window.confirm('Descartar alterações não salvas?')) {
         event.preventDefault(); event.stopImmediatePropagation();
       } else dirtyRef.current = false;
@@ -87,32 +90,46 @@ export function AdminClientsList({
   canDelete?: boolean;
   canViewFirewalls?: boolean;
 }) {
-  const [drafts, setDrafts] = useState<Record<string, Pick<ClientItem, 'name' | 'code' | 'status'>>>({});
+  const [drafts, setDrafts] = useState<Record<string, Partial<Pick<ClientItem, 'name' | 'code' | 'status'>>>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   useAdminDraftGuard(Object.keys(drafts).length > 0);
   const discard = (id: string) => setDrafts((current) => {
     const next = { ...current }; delete next[id]; return next;
   });
   const change = (client: ClientItem, field: 'name' | 'code' | 'status', value: string) => {
     setDrafts((current) => {
-      const baseline = current[client.id] ?? { name: client.name, code: client.code, status: client.status };
-      const next = { ...baseline, [field]: value };
-      if (next.name === client.name && next.code === client.code && next.status === client.status) {
+      const next = { ...current[client.id], [field]: value };
+      // Campos intocados acompanham o servidor. Durante o envio, até voltar
+      // ao valor anterior é uma nova edição que deve sobreviver à resposta.
+      if (value === client[field] && saving !== client.id) delete next[field];
+      if (Object.keys(next).length === 0) {
         const remaining = { ...current }; delete remaining[client.id]; return remaining;
       }
       return { ...current, [client.id]: next };
     });
   };
   const save = async (client: ClientItem, data: FormData) => {
-    setSaving(client.id); setError(null);
+    const submittedDraft = drafts[client.id];
+    const discardSaved = () => setDrafts((current) => {
+      // Uma edição feita durante a requisição pertence ao próximo salvamento.
+      if (current[client.id] !== submittedDraft) return current;
+      const next = { ...current }; delete next[client.id]; return next;
+    });
+    setSaving(client.id); setError(null); setNotice(null);
     try {
-      await updateClientAction(data);
-      discard(client.id);
+      // Um redirect com query nova remonta a página no App Router e perde
+      // edições posteriores. Revalidar no mesmo endereço preserva o editor.
+      data.set('response_mode', 'inline');
+      const result = await updateClientAction(data);
+      if (result && !result.ok) { setError(result.message); return; }
+      discardSaved();
+      if (result) setNotice(result.message);
     } catch (cause) {
       if (isRedirectError(cause)) {
         const target = getURLFromRedirectError(cause);
-        if (target && new URL(target, 'https://local.invalid').searchParams.get('status') === 'ok') discard(client.id);
+        if (target && new URL(target, 'https://local.invalid').searchParams.get('status') === 'ok') discardSaved();
         throw cause;
       }
       setError(cause instanceof Error ? cause.message : 'Falha ao salvar cliente. O rascunho foi mantido.');
@@ -122,6 +139,7 @@ export function AdminClientsList({
   return (
     <div className="space-y-2">
       {error ? <p role="alert" className="text-sm text-danger-fg">{error}</p> : null}
+      {notice ? <p role="status" className="text-sm text-success-fg">{notice}</p> : null}
       {Object.keys(drafts).length > 0 ? <p role="status" className="text-xs text-warning-fg">Há alterações não salvas. Salve ou cancele antes de sair.</p> : null}
       {clients.map((client) => (
         <div
@@ -150,6 +168,9 @@ export function AdminClientsList({
           >
             <input type="hidden" name="returnTo" value={returnTo} />
             <input type="hidden" name="client_id" value={client.id} />
+            {(['name', 'code', 'status'] as const).map((field) => (
+              <input key={field} type="hidden" name={`original_${field}`} value={client[field]} />
+            ))}
 
             <label className="flex min-w-[10rem] flex-1 items-center gap-2 sm:max-w-[14rem]">
               <span className="w-10 shrink-0 text-xs font-medium text-slate-400">Nome</span>

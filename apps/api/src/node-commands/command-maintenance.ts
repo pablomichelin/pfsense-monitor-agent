@@ -1,7 +1,9 @@
 import { NodeCommand, NodeCommandType, Prisma } from '@prisma/client';
 import { getCommandDefinition } from '../commands/command-registry';
 
-/** Called in the transaction that wins the command's terminal transition. */
+/** Caller holds the node row before acquiring any command row lock.
+ * Called in the transaction that wins the terminal transition or explicit restore.
+ */
 export async function restoreCommandMaintenance(
   tx: Prisma.TransactionClient,
   command: NodeCommand,

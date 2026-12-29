@@ -137,6 +137,7 @@ export async function loginAction(formData: FormData): Promise<void> {
   const payload = (await response.json().catch(() => ({}))) as {
     mfa_required?: boolean;
     mfa_token?: string;
+    mfa_expires_at?: string;
   };
 
   // C-MFA: se o backend exige TOTP, guarda o token do desafio em cookie httpOnly
@@ -144,13 +145,17 @@ export async function loginAction(formData: FormData): Promise<void> {
   if (payload.mfa_required && payload.mfa_token) {
     const secure =
       (requestHeaders.get('x-forwarded-proto') ?? '').toLowerCase() === 'https';
+    const expiresAt = Date.parse(payload.mfa_expires_at ?? '');
+    const maxAge = Number.isFinite(expiresAt)
+      ? Math.max(0, Math.floor((expiresAt - Date.now()) / 1000))
+      : 300;
     const cookieStore = await cookies();
     cookieStore.set(mfaChallengeCookieName, payload.mfa_token, {
       httpOnly: true,
       sameSite: 'lax',
       secure,
       path: '/',
-      maxAge: 300,
+      maxAge,
     });
     const mfaUrl = nextPath
       ? `/login?mfa=1&next=${encodeURIComponent(nextPath)}`

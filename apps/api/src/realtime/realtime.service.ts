@@ -3,7 +3,7 @@ import { Observable, Subject, interval, map, merge, of } from 'rxjs';
 
 export type DashboardRefreshEvent = {
   event_id: string;
-  source: 'heartbeat_ingested' | 'node_reconciled';
+  source: 'heartbeat_ingested' | 'node_reconciled' | 'alert_changed';
   occurred_at: string;
   node_id?: string;
   node_uid?: string;

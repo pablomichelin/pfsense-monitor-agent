@@ -54,24 +54,36 @@ export function summarizeCommandBatch(commands: ReadonlyArray<{ status: NodeComm
   };
 }
 
+export function referencedCommandIds(metadata: Prisma.JsonValue | null): string[] {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return [];
+  const results = metadata.results;
+  if (!Array.isArray(results)) return [];
+  return results.flatMap((entry) => entry && typeof entry === 'object' && !Array.isArray(entry) &&
+    entry.ok === true && typeof entry.command_id === 'string' ? [entry.command_id] : []);
+}
+
 export async function reconcileCommandBatchStatus(
   tx: Prisma.TransactionClient,
   batchId: string,
 ): Promise<void> {
   // Serialize writers before taking the command snapshot. This lock stays
   // compatible with foreign-key checks when a command references the batch.
-  const [batch] = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM job_batches WHERE id = ${batchId}::uuid FOR NO KEY UPDATE
+  const [batch] = await tx.$queryRaw<Array<{ id: string; metadata_json: Prisma.JsonValue | null }>>`
+    SELECT id, metadata_json FROM job_batches WHERE id = ${batchId}::uuid FOR NO KEY UPDATE
   `;
   if (!batch) return;
 
+  const ids = referencedCommandIds(batch.metadata_json);
   const commands = await tx.nodeCommand.findMany({
-    where: { batchId },
+    where: ids.length ? { OR: [{ batchId }, { id: { in: ids } }] } : { batchId },
     select: { status: true },
   });
 
   const summary = summarizeCommandBatch(commands);
-  if (!summary) return;
+  if (!summary) {
+    await tx.jobBatch.update({ where: { id: batchId }, data: { status: JobBatchStatus.failed, completedAt: new Date() } });
+    return;
+  }
 
   await tx.jobBatch.update({
     where: { id: batchId },

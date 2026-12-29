@@ -317,6 +317,7 @@ export default async function BootstrapPage({
             <input type="hidden" name="search" value={search ?? ''} />
             <input type="hidden" name="bucket" value={bucket ?? ''} />
             <input type="hidden" name="cursor" value={cursor ?? ''} />
+            <input type="hidden" name="heartbeat_mode" value={heartbeatMode} />
             <AdvancedSection
               title="Opções de homologação"
               description="Somente HTTPS e origens aprovadas na configuração do servidor. O comando oficial do package mantém o release publicado."

@@ -10,6 +10,7 @@ import {
   NodeCommandStatus,
   NodeCommandType,
   Prisma,
+  TechnicianNodeAccountStatus,
 } from '@prisma/client';
 import { isAgentVersionAtLeast } from '../common/agent-version';
 import { appConfig } from '../config/app-config';
@@ -22,8 +23,9 @@ import {
 import {
   normalizeCommandHistoryLimit,
 } from './command-registry.util';
-import { reconcileCommandBatchStatus, summarizeCommandBatch } from './command-batch-status';
+import { reconcileCommandBatchStatus, summarizeCommandBatch, referencedCommandIds } from './command-batch-status';
 import { restoreCommandMaintenance } from '../node-commands/command-maintenance';
+import { reconcileTechnicianAccount } from '../node-commands/technician-account-state';
 import { scrubSensitiveCommandPayload } from '../technicians/technician-accounts.util';
 
 const ACTIVE_STATUSES: NodeCommandStatus[] = [
@@ -177,6 +179,9 @@ export class CommandOrchestratorService {
     const definition = getCommandDefinition(command.type);
 
     await this.prisma.$transaction(async (tx) => {
+      // ACK/enqueue/retry use the same order. Compensation may update the node,
+      // so acquire it before the terminal command CAS, never after it.
+      await tx.$queryRaw`SELECT id FROM nodes WHERE id = ${input.nodeId}::uuid FOR UPDATE`;
       const updated = await tx.nodeCommand.updateMany({
         where: {
           id: command.id,
@@ -202,6 +207,11 @@ export class CommandOrchestratorService {
         data: { payloadJson: scrubSensitiveCommandPayload(current.payloadJson) as Prisma.InputJsonValue },
       });
 
+      // Cancelling create/reset has no account transition: preserve its existing
+      // contract. Revocations must stop presenting an outstanding removal.
+      if (current.type === NodeCommandType.local_user_disable || current.type === NodeCommandType.local_user_delete) {
+        await reconcileTechnicianAccount(tx, current, 'failed', 'command cancelled');
+      }
       await restoreCommandMaintenance(tx, command, now);
 
       await tx.auditLog.create({
@@ -384,12 +394,19 @@ export class CommandOrchestratorService {
       throw new NotFoundException('batch not found');
     }
 
+    const ids = referencedCommandIds(batch.metadataJson);
+    if (ids.length) {
+      batch.commands = await this.prisma.nodeCommand.findMany({
+        where: { OR: [{ batchId }, { id: { in: ids } }] },
+        orderBy: { requestedAt: 'asc' },
+      });
+    }
     const batchIsOpen = batch.status === JobBatchStatus.pending || batch.status === JobBatchStatus.running;
     const hasActiveRetry = batch.status === JobBatchStatus.failed && batch.commands.some(
       (command) => command.retryCount > 0 && ACTIVE_STATUSES.includes(command.status),
     );
-    const observedSummary = batchIsOpen || hasActiveRetry ? summarizeCommandBatch(batch.commands) : null;
-    const projectedSummary = observedSummary && (hasActiveRetry || observedSummary.status !== JobBatchStatus.running)
+    const observedSummary = batchIsOpen || hasActiveRetry || ids.length > 0 ? summarizeCommandBatch(batch.commands) : null;
+    const projectedSummary = observedSummary && (ids.length > 0 || hasActiveRetry || observedSummary.status !== JobBatchStatus.running)
       ? observedSummary
       : null;
     const summary = projectedSummary ?? batch;
@@ -442,7 +459,8 @@ export class CommandOrchestratorService {
     idempotencyKey?: string;
   }, tx?: Prisma.TransactionClient): Promise<NodeCommand> {
     if (tx) {
-      return this.enqueueCommandInTransaction(tx, input);
+      // A caller-supplied transaction (backup follow-up) owns its account CAS.
+      return this.enqueueCommandInTransaction(tx, input, false);
     }
     return this.prisma.$transaction((tx) =>
       this.enqueueCommandInTransaction(tx, input),
@@ -459,10 +477,21 @@ export class CommandOrchestratorService {
       batchId?: string;
       idempotencyKey?: string;
     },
+    linkAccount = true,
   ): Promise<NodeCommand> {
     await tx.$queryRaw`SELECT id FROM nodes WHERE id = ${input.nodeId}::uuid FOR UPDATE`;
     const definition = getCommandDefinition(input.type);
     const normalizedPayload = definition.validatePayload(input.payloadJson);
+    const raw = input.payloadJson as Record<string, unknown> | undefined;
+    const technicianId = normalizedPayload?.technician_id;
+    const writesAccount = input.type === NodeCommandType.local_user_create ||
+      input.type === NodeCommandType.local_user_set_password;
+    if (linkAccount && writesAccount && typeof technicianId === 'string' && normalizedPayload?.account_id) {
+      const existing = await tx.technicianNodeAccount.findUnique({
+        where: { technicianId_nodeId: { technicianId, nodeId: input.nodeId } },
+      });
+      if (existing) normalizedPayload.account_id = existing.id;
+    }
 
     const carriesPassword =
       input.type === NodeCommandType.local_user_create ||
@@ -535,7 +564,7 @@ export class CommandOrchestratorService {
       }
     }
 
-    return tx.nodeCommand.create({
+    const command = await tx.nodeCommand.create({
       data: {
         nodeId: input.nodeId,
         type: input.type,
@@ -549,6 +578,34 @@ export class CommandOrchestratorService {
         nextRetryAt,
       },
     });
+    if (linkAccount && writesAccount && typeof technicianId === 'string' && typeof normalizedPayload?.account_id === 'string') {
+      const status = input.type === NodeCommandType.local_user_create
+        ? TechnicianNodeAccountStatus.pending_create : TechnicianNodeAccountStatus.password_reset_pending;
+      await tx.technicianNodeAccount.upsert({
+        where: { technicianId_nodeId: { technicianId, nodeId: input.nodeId } },
+        create: {
+          id: normalizedPayload.account_id, technicianId, nodeId: input.nodeId,
+          pfsenseUsername: String(normalizedPayload.pfsense_username),
+          privilegeProfile: String(normalizedPayload.privilege_profile ?? 'admin_full'),
+          status, lastCommandId: command.id,
+        },
+        update: {
+          pfsenseUsername: String(normalizedPayload.pfsense_username),
+          ...(typeof normalizedPayload.privilege_profile === 'string'
+            ? { privilegeProfile: normalizedPayload.privilege_profile } : {}),
+          status, lastCommandId: command.id, lastError: null,
+        },
+      });
+    } else if (linkAccount && (input.type === NodeCommandType.local_user_disable || input.type === NodeCommandType.local_user_delete)) {
+      // Keep the last confirmed state until a result arrives. Old payloads omit
+      // account_id; the username/node pair still identifies their account.
+      await tx.technicianNodeAccount.updateMany({
+        where: { nodeId: input.nodeId, pfsenseUsername: String(normalizedPayload?.pfsense_username),
+          ...(typeof raw?.account_id === 'string' ? { id: raw.account_id } : {}) },
+        data: { lastCommandId: command.id, lastError: null },
+      });
+    }
+    return command;
   }
 
   getRegistrySummary() {

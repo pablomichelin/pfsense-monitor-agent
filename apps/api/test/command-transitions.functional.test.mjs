@@ -28,6 +28,26 @@ for (const result of ['succeeded', 'failed']) {
   });
 }
 
+for (const type of ['local_user_delete', 'local_user_disable']) {
+  test(`${type}: cancellation reconciles the winning revocation exactly once`, async () => {
+    const row = command({ type });
+    const { db, state, hooks } = fixture([row]);
+    hooks.beforeUpdate = async ({ data }) => {
+      if (data.status !== 'succeeded') return;
+      delete hooks.beforeUpdate;
+      await new CommandOrchestratorService(db).cancelCommand(cancelInput(row));
+    };
+    assert.equal((await service(db).reportCommandResult(input(row))).status, 'cancelled');
+    assert.equal(state.commands[0].status, 'cancelled');
+    assert.equal(state.account.status, 'failed');
+    assert.equal(state.account.lastError, 'command cancelled');
+    assert.equal(state.accountWrites.length, 1);
+    assert.deepEqual(state.audit.map((entry) => entry.action), [
+      type === 'local_user_delete' ? 'technician.delete.request_cancelled' : 'technician.disable.request_cancelled',
+    ]);
+  });
+}
+
 test('result wins over cancellation: cancellation reports conflict without overwriting result', async () => {
   const row = command(); const { db, state, hooks } = fixture([row]);
   hooks.beforeUpdate = async ({ data }) => {

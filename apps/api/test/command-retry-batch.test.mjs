@@ -47,7 +47,7 @@ function workerFixture({ overrides = {}, includeOtherBatch = false, failBatchWri
   });
   const succeeded = command({ batchId, type: 'config_backup_now', status: 'succeeded' });
   const rows = [failed, succeeded];
-  if (includeOtherBatch) rows.push(command({ batchId: otherBatchId, type: 'config_backup_now' }));
+  if (includeOtherBatch) rows.push(command({ batchId: otherBatchId, nodeId: '10000000-0000-4000-8000-000000000002', type: 'config_backup_now' }));
   const { db, state, hooks } = fixture(rows, { rollback: true });
   state.batches.push({ id: batchId, status: 'failed', succeededCount: 1, failedCount: 1, completedAt });
   if (includeOtherBatch) state.batches.push({ id: otherBatchId, status: 'running' });
@@ -64,6 +64,12 @@ function workerFixture({ overrides = {}, includeOtherBatch = false, failBatchWri
     if (data.status === 'pending') events.push(['retry CAS', failed.id, inTransaction]);
   };
   db.$queryRaw = async (sql, id) => {
+    if (/FROM nodes/.test(sql.join('?'))) {
+      assert.equal(id, nodeId);
+      assert.equal(inTransaction, true);
+      events.push(['node lock', id, inTransaction]);
+      return [{ id }];
+    }
     assert.match(sql.join('?'), /FROM job_batches[\s\S]*FOR NO KEY UPDATE/);
     assert.equal(inTransaction, true);
     events.push(['batch lock', id, inTransaction]);
@@ -117,7 +123,7 @@ test('worker reopens a terminal batch only once in the cycle that schedules its 
     metadataJson: { node_id: nodeId, retry_count: 1, next_retry_at: retried.nextRetryAt.toISOString() },
   }]);
   assert.deepEqual(events, [
-    ['retry CAS', failed.id, true], ['audit', failed.id, true],
+    ['node lock', nodeId, true], ['retry CAS', failed.id, true], ['audit', failed.id, true],
     ['batch lock', batchId, true], ['batch update', batchId, true],
     ['batch lock', otherBatchId, true], ['batch update', otherBatchId, true],
   ]);
@@ -142,7 +148,7 @@ test('worker CAS loser performs no audit or batch update', async () => {
   assert.equal(state.commands[0].status, 'cancelled');
   assert.equal(state.commands[0].retryCount, failed.retryCount);
   assert.deepEqual(state.audit, []);
-  assert.deepEqual(events, [['retry CAS', failed.id, true]]);
+  assert.deepEqual(events, [['node lock', nodeId, true], ['retry CAS', failed.id, true]]);
 });
 
 test('worker rolls back the retry and audit when the batch write fails', async () => {

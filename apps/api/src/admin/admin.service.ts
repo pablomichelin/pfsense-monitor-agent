@@ -74,6 +74,10 @@ const normalizeOptional = (value?: string): string | undefined => {
   return normalized ? normalized : undefined;
 };
 
+// Em edições parciais, omitir preserva; vazio ou null limpa o campo.
+const normalizeNullableUpdate = (value?: string | null): string | null | undefined =>
+  value === undefined ? undefined : value?.trim() || null;
+
 type BootstrapHeartbeatMode = 'normal' | 'light';
 
 const normalizeBootstrapHeartbeatMode = (
@@ -1970,10 +1974,9 @@ export class AdminService {
         data: {
           name: dto.name?.trim() || undefined,
           code: dto.code ? normalizeCode(dto.code) : undefined,
-          city: dto.city !== undefined ? normalizeOptional(dto.city) : undefined,
-          state: dto.state !== undefined ? normalizeOptional(dto.state) : undefined,
-          timezone:
-            dto.timezone !== undefined ? normalizeOptional(dto.timezone) : undefined,
+          city: normalizeNullableUpdate(dto.city),
+          state: normalizeNullableUpdate(dto.state),
+          timezone: normalizeNullableUpdate(dto.timezone),
           status:
             dto.status === undefined
               ? undefined
@@ -2281,22 +2284,11 @@ export class AdminService {
         where: { id: nodeId },
         data: {
           hostname: dto.hostname?.trim() || undefined,
-          displayName:
-            dto.display_name !== undefined
-              ? normalizeOptional(dto.display_name)
-              : undefined,
-          managementIp:
-            dto.management_ip !== undefined
-              ? normalizeOptional(dto.management_ip)
-              : undefined,
-          wanIp:
-            dto.wan_ip !== undefined ? normalizeOptional(dto.wan_ip) : undefined,
-          remoteAccessUrl:
-            dto.remote_access_url !== undefined
-              ? normalizeOptional(dto.remote_access_url) ?? null
-              : undefined,
-          haRole:
-            dto.ha_role !== undefined ? normalizeOptional(dto.ha_role) : undefined,
+          displayName: normalizeNullableUpdate(dto.display_name),
+          managementIp: normalizeNullableUpdate(dto.management_ip),
+          wanIp: normalizeNullableUpdate(dto.wan_ip),
+          remoteAccessUrl: normalizeNullableUpdate(dto.remote_access_url),
+          haRole: normalizeNullableUpdate(dto.ha_role),
         },
       }).catch((error: unknown) => {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {

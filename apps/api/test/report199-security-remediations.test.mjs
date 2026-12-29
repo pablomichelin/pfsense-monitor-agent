@@ -19,7 +19,9 @@ function provisionFixture(allowReset = false) {
   ];
   const prisma = {
     node: { findMany: async () => nodes },
-    technicianNodeAccount: { upsert: async ({ where }) => {
+    technicianNodeAccount: {
+      findUnique: async () => null,
+      upsert: async ({ where }) => {
       writes++;
       return { id: where.technicianId_nodeId.nodeId };
     } },

@@ -188,3 +188,60 @@ test('RealtimeRefresh troca de modo limpando stream, listeners e timer', (t) => 
   assert.equal(second.listeners.size, 0);
   assert.equal(qa.timers.size, 0);
 });
+
+const alertEvent = {
+  event_id: 'dashboard-alert-1', source: 'alert_changed', occurred_at: renderedAt,
+  node_id: 'synthetic-node', client_id: 'synthetic-client', reason: 'alert.acknowledge',
+};
+
+test('RealtimeRefresh accepts alert changes without a heartbeat and coalesces refreshes', t => {
+  const qa = setup(t);
+  qa.render();
+  const [source] = qa.sources;
+  source.emit('dashboard.refresh', alertEvent);
+  source.emit('dashboard.refresh', { ...alertEvent, event_id: 'dashboard-alert-2', reason: 'alert.resolve' });
+  assert.match(textOf(qa.render()), /alerta/);
+  assert.equal(qa.timers.size, 1);
+  const [[id, timer]] = qa.timers;
+  assert.equal(timer.delay, 1200);
+  qa.timers.delete(id);
+  timer.callback();
+  assert.equal(qa.refreshes(), 1);
+  qa.unmount();
+});
+
+test('RealtimeRefresh routes alert changes only to the matching node detail', t => {
+  const qa = setup(t);
+  qa.render({ scope: 'node', nodeId: 'synthetic-node' });
+  const [source] = qa.sources;
+  source.emit('dashboard.refresh', { ...alertEvent, node_id: 'other-node' });
+  source.emit('dashboard.refresh', {
+    event_id: alertEvent.event_id, source: alertEvent.source,
+    occurred_at: alertEvent.occurred_at, reason: alertEvent.reason,
+  });
+  assert.equal(qa.timers.size, 0);
+  source.emit('dashboard.refresh', alertEvent);
+  assert.equal(qa.timers.size, 1);
+  qa.unmount();
+});
+
+test('RealtimeRefresh validates alert event source, date, id and optional scope fields', t => {
+  const qa = setup(t);
+  qa.render();
+  const [source] = qa.sources;
+  for (const payload of [null, [], 1, 'alert_changed',
+    { ...alertEvent, source: 'unknown' }, { ...alertEvent, source: ['alert_changed'] },
+    { ...alertEvent, occurred_at: 'invalid' },
+    { ...alertEvent, occurred_at: 0 }, { ...alertEvent, event_id: undefined },
+    { ...alertEvent, event_id: '' }, { ...alertEvent, node_id: 42 },
+    { ...alertEvent, client_id: {} }, { ...alertEvent, reason: [] },
+  ]) source.emit('dashboard.refresh', payload);
+  assert.equal(qa.timers.size, 0);
+  assert.equal(qa.refreshes(), 0);
+  // The existing stream may remove identity outside the recipient's scope.
+  source.emit('dashboard.refresh', {
+    event_id: alertEvent.event_id, source: alertEvent.source, occurred_at: alertEvent.occurred_at,
+  });
+  assert.equal(qa.timers.size, 1);
+  qa.unmount();
+});

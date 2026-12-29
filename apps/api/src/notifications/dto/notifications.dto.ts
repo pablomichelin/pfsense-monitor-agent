@@ -53,6 +53,7 @@ export class UpdateNotificationChannelDto {
 
   @IsOptional()
   @IsObject()
+  // Omitted keys are preserved, null removes one key, and {} clears all secrets.
   secrets?: Record<string, unknown>;
 }
 

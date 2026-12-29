@@ -275,8 +275,9 @@ export class AlertsService {
       throw new NotFoundException('alert not found');
     }
 
+    let clientId: string;
     try {
-      await this.accessPolicy.assertNodeAccess(accessActor, alert.nodeId);
+      clientId = await this.accessPolicy.assertNodeAccess(accessActor, alert.nodeId);
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw new ForbiddenException('alert out of scope');
@@ -298,6 +299,8 @@ export class AlertsService {
     }, 'resolved alert cannot be acknowledged', {
       actorId: actor.userId,
       action: 'alert.acknowledge',
+      nodeId: alert.nodeId,
+      clientId,
       ipAddress: actorIp,
       metadataJson: {
         acknowledged_by: acknowledgedBy,
@@ -339,8 +342,9 @@ export class AlertsService {
       throw new NotFoundException('alert not found');
     }
 
+    let clientId: string;
     try {
-      await this.accessPolicy.assertNodeAccess(accessActor, alert.nodeId);
+      clientId = await this.accessPolicy.assertNodeAccess(accessActor, alert.nodeId);
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw new ForbiddenException('alert out of scope');
@@ -362,6 +366,8 @@ export class AlertsService {
     }, 'alert already resolved', {
       actorId: actor.userId,
       action: 'alert.resolve',
+      nodeId: alert.nodeId,
+      clientId,
       ipAddress: actorIp,
       metadataJson: {
         resolution_note: resolutionNote,
@@ -384,6 +390,8 @@ export class AlertsService {
     audit: {
       actorId?: string;
       action: 'alert.acknowledge' | 'alert.resolve';
+      nodeId: string;
+      clientId: string;
       ipAddress?: string;
       metadataJson: Prisma.JsonObject;
     },
@@ -424,7 +432,15 @@ export class AlertsService {
         },
       });
     });
-    if (!existing) this.realtimeService.invalidateDashboardCache();
+    if (!existing) {
+      this.realtimeService.publishDashboardRefresh({
+        source: 'alert_changed',
+        occurred_at: new Date().toISOString(),
+        node_id: audit.nodeId,
+        client_id: audit.clientId,
+        reason: audit.action,
+      });
+    }
     return existing;
   }
 }

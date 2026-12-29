@@ -855,7 +855,7 @@ list_ipsec_tunnel_status() {
 list_wireguard_tunnel_status() {
   local iface
   if command_exists wg 2>/dev/null; then
-    wg show interfaces 2>/dev/null | while read -r iface; do
+    wg show interfaces 2>/dev/null | tr '[:space:]' '\n' | while IFS= read -r iface; do
       [ -z "$iface" ] && continue
       if wg show "$iface" 2>/dev/null | grep -q .; then
         printf 'wireguard:%s|running|interface up\n' "$iface"
@@ -1267,6 +1267,32 @@ build_interfaces_from_snapshot() {
       }
       if ($name === "") {
         $name = $role;
+      }
+      // Dynamic addresses are not config data: resolve them on each heartbeat,
+      // leaving the daily snapshot unchanged when DHCP/PPPoE renews an address.
+      $ifname = trim((string) ($iface["if"] ?? ""));
+      if ($ip === "" && $ifname !== "") {
+        try {
+          $process = proc_open(["ifconfig", $ifname], [
+            0 => ["file", "/dev/null", "r"], 1 => ["pipe", "w"],
+            2 => ["file", "/dev/null", "w"],
+          ], $pipes);
+          if (is_resource($process)) {
+            $output = stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            $code = proc_close($process);
+            if ($code === 0 && preg_match_all("/^\\s*inet\\s+(\\S+)/m", $output, $matches)) {
+              foreach ($matches[1] as $address) {
+                if ($address !== "127.0.0.1" && filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                  $ip = $address;
+                  break;
+                }
+              }
+            }
+          }
+        } catch (Throwable $e) {
+          // Preserve this interface even when its runtime address is unavailable.
+        }
       }
       if ($ip === "") {
         $ip = "n/a";
@@ -2713,6 +2739,7 @@ light_heartbeat_record_success() {
       }
     }
     $current["updated_at"] = gmdate("Y-m-d\TH:i:s\Z");
+    $current["accepted_at"] = $current["updated_at"];
     file_put_contents($path, json_encode($current, JSON_UNESCAPED_SLASHES));
   ' "$path" "$sent_as_light" "$threshold"
 }
@@ -4084,7 +4111,12 @@ heartbeat() (
   exec 9<>"$response_pipe_dir/response"
   # Password-bearing responses go from curl to PHP through a FIFO and are
   # encrypted before touching persistent storage, including under SIGKILL.
-  command_journal capture 9>&- <"$response_pipe_dir/response" &
+  (
+    # A function redirection can save another writer descriptor in the reader.
+    # Close it permanently so capture receives EOF after the send (c0533ac).
+    exec 9>&-
+    command_journal capture
+  ) <"$response_pipe_dir/response" &
   response_reader=$!
 
   build_payload >"$payload_file" 2>/dev/null
@@ -4109,6 +4141,7 @@ heartbeat() (
 
   if [ -n "$http_code" ] && [ "$http_code" -ge 200 ] 2>/dev/null && [ "$http_code" -lt 300 ] 2>/dev/null; then
     [ "$response_captured" = 1 ] || return 1
+    [ -z "$curl_error" ] || return 1
     heartbeat_backoff_clear
     rm -f "$(heartbeat_error_path)" 2>/dev/null || true
     light_heartbeat_record_success "$payload_was_light"

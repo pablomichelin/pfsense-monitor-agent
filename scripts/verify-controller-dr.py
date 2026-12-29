@@ -158,7 +158,9 @@ class Restore:
                     '-e', 'POSTGRES_DB=dr_verify', '-e', 'POSTGRES_USER=dr_verify',
                     '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', 'postgres:17'])
             for _ in range(60):
-                result = subprocess.run(['docker', 'exec', self.name, 'pg_isready', '-U', 'dr_verify', '-d', 'dr_verify'],
+                # initdb uses a temporary socket-only server before the restore database is ready.
+                result = subprocess.run(['docker', 'exec', self.name, 'pg_isready', '-h', '127.0.0.1',
+                                         '-U', 'dr_verify', '-d', 'dr_verify'],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if result.returncode == 0:
                     return self

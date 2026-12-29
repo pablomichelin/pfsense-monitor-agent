@@ -66,6 +66,11 @@ function batchFixture(rows, { overlap = false } = {}) {
       const read = (id) => structuredClone(writes.get(id) ?? state.rows.get(id) ?? null);
       const tx = {
         $queryRaw: async (sql, id) => {
+          if (/FROM nodes/.test(sql.join('?'))) {
+            assert.ok(rows.some(row => row.nodeId === id));
+            assert.match(sql.join('?'), /FOR UPDATE/);
+            return [{ id }];
+          }
           assert.equal(id, batchId);
           assert.match(sql.join('?'), /FROM job_batches[\s\S]*FOR NO KEY UPDATE/);
           await lockBatch(tx);
@@ -195,6 +200,11 @@ test('expiry updates the command before locking and counting the batch in the sa
     if (data.status === 'expired') events.push(['command', transactionCount]);
   };
   db.$queryRaw = async (sql, id) => {
+    if (/FROM nodes/.test(sql.join('?'))) {
+      assert.equal(id, row.nodeId);
+      events.push(['node', transactionCount]);
+      return [{ id }];
+    }
     assert.equal(id, batchId);
     assert.match(sql.join('?'), /FROM job_batches[\s\S]*FOR NO KEY UPDATE/);
     events.push(['batch', transactionCount]);
@@ -208,7 +218,7 @@ test('expiry updates the command before locking and counting the batch in the sa
 
   await new NodeCommandsService(db, {}).expireStaleCommands('interval');
 
-  assert.deepEqual(events, [['command', 1], ['batch', 1], ['count', 1]]);
+  assert.deepEqual(events, [['node', 1], ['command', 1], ['batch', 1], ['count', 1]]);
   assert.equal(state.commands[0].status, 'expired');
   assert.equal(state.commands[1].status, 'pending');
   assert.equal(state.batches[0].status, 'running');
@@ -247,7 +257,11 @@ test('expiry skips batch aggregation when another command transition wins', asyn
     state.commands[0].status = 'succeeded';
     delete hooks.afterFindMany;
   };
-  db.$queryRaw = async () => assert.fail('lost expiry CAS must not lock batch');
+  db.$queryRaw = async (sql, id) => {
+    assert.match(sql.join('?'), /FROM nodes[\s\S]*FOR UPDATE/, 'lost expiry CAS must not lock batch');
+    assert.equal(id, row.nodeId);
+    return [{ id }];
+  };
 
   await new NodeCommandsService(db, {}).expireStaleCommands('interval');
 

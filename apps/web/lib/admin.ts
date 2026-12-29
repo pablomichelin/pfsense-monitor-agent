@@ -72,6 +72,11 @@ const normalizeOptional = (value: FormDataEntryValue | null): string | undefined
   return normalized ? normalized : undefined;
 };
 
+const optionalUpdateText = (formData: FormData, key: string): string | undefined => {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value.trim() : undefined;
+};
+
 const rethrowIfRedirectError = (error: unknown): void => {
   if (isRedirectError(error)) {
     throw error;
@@ -118,30 +123,36 @@ export async function createSiteAction(formData: FormData): Promise<void> {
   }
 }
 
-export async function updateClientAction(formData: FormData): Promise<void> {
+export async function updateClientAction(formData: FormData): Promise<void | { ok: boolean; message: string }> {
   const clientId = String(formData.get('client_id') ?? '').trim();
   const returnTo = normalizeOptional(formData.get('returnTo'));
+  const inline = formData.get('response_mode') === 'inline';
 
   if (!clientId) {
+    if (inline) return { ok: false, message: 'Cliente não informado.' };
     redirect(returnTo && returnTo.startsWith('/admin') ? returnTo : '/admin');
   }
 
   try {
-    const response = await updateClient(clientId, {
-      name: normalizeOptional(formData.get('name')),
-      code: normalizeOptional(formData.get('code')),
-      status:
-        (normalizeOptional(formData.get('status')) as 'active' | 'inactive' | undefined) ??
-        undefined,
-    });
+    // Originais evitam regravar campos intocados de um formulário antigo.
+    // Formulários sem originais mantêm o contrato anterior.
+    const changed = (field: string) => !formData.has(`original_${field}`)
+      || optionalUpdateText(formData, field) !== optionalUpdateText(formData, `original_${field}`);
+    const changes: Parameters<typeof updateClient>[1] = {};
+    if (changed('name')) changes.name = normalizeOptional(formData.get('name'));
+    if (changed('code')) changes.code = normalizeOptional(formData.get('code'));
+    if (changed('status')) changes.status = normalizeOptional(formData.get('status')) as 'active' | 'inactive' | undefined;
+    const response = await updateClient(clientId, changes);
 
     revalidatePath('/admin');
     revalidatePath('/admin/clientes');
     revalidatePath('/nodes');
+    if (inline) return { ok: true, message: `Cliente ${response.client.code} atualizado.` };
     adminRedirect('client-edit', 'ok', `Cliente ${response.client.code} atualizado.`, returnTo);
   } catch (error) {
     rethrowIfRedirectError(error);
     const message = error instanceof Error ? error.message : 'Falha ao atualizar cliente';
+    if (inline) return { ok: false, message };
     adminRedirect('client-edit', 'error', message, returnTo);
   }
 }
@@ -190,9 +201,9 @@ export async function updateSiteAction(formData: FormData): Promise<void> {
     const response = await updateSite(siteId, {
       name: normalizeOptional(formData.get('name')),
       code: normalizeOptional(formData.get('code')),
-      city: normalizeOptional(formData.get('city')),
-      state: normalizeOptional(formData.get('state')),
-      timezone: normalizeOptional(formData.get('timezone')),
+      city: optionalUpdateText(formData, 'city'),
+      state: optionalUpdateText(formData, 'state'),
+      timezone: optionalUpdateText(formData, 'timezone'),
       status:
         (normalizeOptional(formData.get('status')) as 'active' | 'inactive' | undefined) ??
         undefined,
@@ -529,14 +540,9 @@ export async function updateNodeAction(formData: FormData): Promise<void> {
     redirect('/nodes');
   }
 
-  const normalizeOptional = (key: string): string | undefined => {
-    const value = String(formData.get(key) ?? '').trim();
-    return value ? value : undefined;
-  };
-
   const changes: Parameters<typeof updateNode>[1] = {
-    display_name: normalizeOptional('display_name'),
-    ha_role: normalizeOptional('ha_role'),
+    display_name: optionalUpdateText(formData, 'display_name'),
+    ha_role: optionalUpdateText(formData, 'ha_role'),
   };
   const submittedUrl = formData.get('remote_access_url');
   const originalUrl = formData.get('original_remote_access_url');

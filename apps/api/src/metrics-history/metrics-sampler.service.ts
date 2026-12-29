@@ -19,6 +19,12 @@ const SAMPLE_LOCK_KEY = 'metrics_sampler';
 const SAMPLE_LOCK_TTL_MS = 4 * 60 * 1000;
 const SAMPLE_INSERT_BATCH_SIZE = 500;
 
+function measuredValue(value: number | null, recent: boolean, maximum = Infinity): number | null {
+  return recent && value != null && Number.isFinite(value) && value >= 0 && value <= maximum
+    ? value
+    : null;
+}
+
 @Injectable()
 export class MetricsSamplerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MetricsSamplerService.name);
@@ -74,6 +80,7 @@ export class MetricsSamplerService implements OnModuleInit, OnModuleDestroy {
           status: true,
           maintenanceMode: true,
           lastSeenAt: true,
+          lastHeartbeatSentAt: true,
           cpuPercent: true,
           memoryPercent: true,
           diskPercent: true,
@@ -85,14 +92,22 @@ export class MetricsSamplerService implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
+      const recentAfter = sampledAt.getTime() - appConfig.nodeStatus.degradedAfterSeconds * 1000;
+      const futureLimit = sampledAt.getTime() + appConfig.heartbeat.maxSkewSeconds * 1000;
       const inserts: Prisma.PrismaPromise<number>[] = [];
       for (let offset = 0; offset < nodes.length; offset += SAMPLE_INSERT_BATCH_SIZE) {
         const values = nodes.slice(offset, offset + SAMPLE_INSERT_BATCH_SIZE).map((node) => {
           const status = deriveEffectiveNodeStatus(node, sampledAt);
+          // Contact can advance on duplicate telemetry; only an applied heartbeat
+          // dates the resource snapshot. Availability still includes missing telemetry.
+          const recent = [node.lastSeenAt, node.lastHeartbeatSentAt].every((at) =>
+            at != null && at.getTime() >= recentAfter && at.getTime() <= futureLimit);
           return Prisma.sql`(
             ${node.id}::uuid, ${status}::node_status,
-            ${node.cpuPercent}::float8, ${node.memoryPercent}::float8, ${node.diskPercent}::float8,
-            ${node.lastLatencyMs}::integer, ${computeAvailabilityScore(status)}::float8
+            ${measuredValue(node.cpuPercent, recent, 100)}::float8,
+            ${measuredValue(node.memoryPercent, recent, 100)}::float8,
+            ${measuredValue(node.diskPercent, recent, 100)}::float8,
+            ${measuredValue(node.lastLatencyMs, recent)}::integer, ${computeAvailabilityScore(status)}::float8
           )`;
         });
         // A firewall may be removed after the sample snapshot was read.

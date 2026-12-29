@@ -1,5 +1,13 @@
 # Leitura Inicial
 
+## Correção dos 18 achados — candidato validado em 29/12/2026
+
+API **0.14.5**, painel **1.16.3** e package **0.5.41** preparados para publicação autorizada. Os dez agentes reconferiram a base `31e3d9e`; os 18 problemas persistiam. A implementação foi dividida em seis blocos e recebeu revisão cruzada, incluindo retorno por concorrência de comandos e transição do wrapper antigo. PostgreSQL 17, navegador real, SMTP/TLS local e shell/PHP nativos no pfSense foram usados conforme cada fluxo. O esquema mantém as 44 migrations existentes.
+
+No navegador foram comprovados login/MFA com cookie de dez minutos, entrega dos códigos de recuperação, alerta reconhecido/resolvido refletido em outra sessão por SSE, campos nullable, preservação da desativação do cliente, edição durante salvamento, Light e largura móvel. O salvamento de clientes usa feedback no mesmo endereço, preservando o rascunho no App Router. O package tem checksum conferido e Makefile/manifesto 32/32.
+
+Backup PostgreSQL anterior preservado e recuperação cifrada externa comprovada no 220. Corrigida a readiness dos verificadores DR para aguardar TCP após initdb. **Esta seção registra o candidato; a ativação do controlador e os resultados do canário/frota serão acrescentados após a execução.** Oito firewalls historicamente excluídos continuam preservados por identidade. [Relatório desta entrega](docs/212-CORRECOES-DEZOITO-ACHADOS-2026-12-29.md).
+
 ## Candidato do controlador em 26/11/2026
 
 A revisão de qualidade integrou API 0.14.4 e painel 1.16.2. As imagens de QA foram obtidas da revisão de runtime `960709a5f6d598fc869b408cb024bd3a3d650b9b`. A revisão final de fonte inclui ajustes de teste e documentação. As instâncias observadas em produção usam API 0.14.3 e painel 1.16.1. O package publicado permanece 0.5.35.

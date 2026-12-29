@@ -66,6 +66,34 @@ case "$(printf '%s' "$HEARTBEAT_MODE" | tr '[:upper:]' '[:lower:]')" in
   *) echo "Invalid heartbeat mode: $HEARTBEAT_MODE (use normal or light)" >&2; exit 1 ;;
 esac
 
+preserve_remote_heartbeat_mode() {
+  [ "${MONITOR_PACKAGE_UPGRADE_MODE:-0}" = "1" ] || return 0
+  previous_config="$INSTALL_ROOT/usr/local/etc/monitor-pfsense-agent.conf"
+  [ -r "$previous_config" ] || return 0
+
+  # Read only mode settings, never source the old config or forward its secret.
+  previous_mode="$(awk -F= '
+    $1 == "MONITOR_AGENT_LIGHT_HEARTBEAT" || $1 == "HEARTBEAT_MODE" {
+      value = substr($0, index($0, "=") + 1);
+      gsub(/^[ \t]+|[ \t\r]+$/, "", value);
+      gsub(/^["\047]|["\047]$/, "", value);
+      if ($1 == "MONITOR_AGENT_LIGHT_HEARTBEAT") light = tolower(value);
+      else legacy = tolower(value);
+    }
+    END {
+      if (light ~ /^(1|true|yes|on)$/) print "light";
+      else if (light ~ /^(0|false|no|off)$/) print "normal";
+      else if (legacy == "light" || legacy == "normal") print legacy;
+    }
+  ' "$previous_config")"
+  [ -z "$previous_mode" ] || HEARTBEAT_MODE="$previous_mode"
+}
+
+# Preserve the pre-install boundary and mode before copy/registration/seed can
+# regenerate runtime config. Old remote wrappers incorrectly pass normal for Light.
+install_started_at=$(date +%s)
+preserve_remote_heartbeat_mode
+
 copy_tree() {
   src_dir="$1"
   dst_dir="$2"
@@ -300,12 +328,17 @@ if [ "$INSTALL_ROOT" = "/" ] && [ -x /usr/local/bin/php ] && [ -f /etc/inc/confi
     /usr/sbin/service monitor_pfsense_agent restart || exit 1
     /usr/sbin/service monitor_pfsense_agent status || exit 1
     heartbeat_since=$(date +%s)
+    # A clock correction during installation must not admit a pre-install receipt.
+    if [ "${install_started_at:-0}" -gt "$heartbeat_since" ]; then
+      heartbeat_since="$install_started_at"
+    fi
     heartbeat_deadline=$(( $(date +%s) + 120 ))
     heartbeat_ok=0
     while [ "$(date +%s)" -lt "$heartbeat_deadline" ]; do
       if /usr/local/bin/php -r '
         $v = json_decode(@file_get_contents("/var/db/monitor-pfsense-agent/light-heartbeat-state.json"), true);
-        exit(is_array($v) && strtotime($v["updated_at"] ?? "") > (int)$argv[1] ? 0 : 1);
+        // updated_at also advances on HTTP 401 recovery; only 2xx capture sets accepted_at.
+        exit(is_array($v) && strtotime($v["accepted_at"] ?? "") > (int)$argv[1] ? 0 : 1);
       ' "$heartbeat_since"; then
         heartbeat_ok=1
         break

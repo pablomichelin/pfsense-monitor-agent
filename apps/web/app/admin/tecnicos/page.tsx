@@ -104,6 +104,8 @@ export default async function AdminTecnicosPage() {
       sum + (technician.node_accounts?.filter((account) => account.status === 'active').length ?? 0),
     0,
   );
+  const pendingRevocations = technicianDetails.reduce((sum, technician) => sum +
+    (technician.node_accounts?.filter((account) => ['disable_pending', 'delete_pending'].includes(account.status)).length ?? 0), 0);
   const hasUnavailableDetails = technicianDetails.some((technician) => technician.node_accounts === null);
 
   return (
@@ -115,9 +117,10 @@ export default async function AdminTecnicosPage() {
         stats={[
           { label: 'Técnicos no escopo', value: String(technicianDetails.length) },
           {
-            label: 'Contas ativas no escopo',
+            label: 'Contas ativas confirmadas',
             value: hasUnavailableDetails ? `${totalActiveAccounts} confirmada(s)` : String(totalActiveAccounts),
           },
+          { label: 'Revogações pendentes', value: String(pendingRevocations) },
           ...(nodePage ? [{ label: 'Firewalls no inventário', value: String(nodePage.total) }] : []),
         ]}
       />
@@ -178,7 +181,9 @@ export default async function AdminTecnicosPage() {
                           ? 'Sem contas visíveis neste escopo'
                           : `${counts.active ?? 0} ativa(s), ${counts.pending_create ?? 0} provisionando, ${
                               counts.disabled ?? 0
-                            } desativada(s), ${counts.removed ?? 0} removida(s)`}
+                            } desativada(s), ${counts.removed ?? 0} removida(s), ${
+                              (counts.disable_pending ?? 0) + (counts.delete_pending ?? 0)
+                            } revogação(ões) pendente(s)`}
                       </p>
                     </div>
                     <Badge variant={technician.status === 'revoked' ? 'warning' : 'success'}>

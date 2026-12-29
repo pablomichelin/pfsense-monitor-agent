@@ -68,6 +68,10 @@ function mapAccountStatusLabel(status: string): string {
       return 'Provisionando';
     case 'failed':
       return 'Falhou';
+    case 'disable_pending':
+      return 'Desativação pendente';
+    case 'delete_pending':
+      return 'Remoção pendente';
     case 'disabled':
       return 'Desativado';
     case 'removed':

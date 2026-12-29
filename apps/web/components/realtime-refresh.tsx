@@ -7,10 +7,11 @@ import { DISPLAY_TIME_ZONE } from '@/lib/format';
 
 type DashboardRefreshEvent = {
   event_id: string;
-  source: 'heartbeat_ingested' | 'node_reconciled';
+  source: 'heartbeat_ingested' | 'node_reconciled' | 'alert_changed';
   occurred_at: string;
   node_id?: string;
   node_uid?: string;
+  client_id?: string;
   reason?: string;
 };
 
@@ -28,7 +29,21 @@ const MAX_RECONNECT_DELAY_MS = 60_000;
 const sourceLabel: Record<DashboardRefreshEvent['source'], string> = {
   heartbeat_ingested: 'heartbeat',
   node_reconciled: 'reconciliacao',
+  alert_changed: 'alerta',
 };
+
+function isDashboardRefreshEvent(value: unknown): value is DashboardRefreshEvent {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const event = value as Record<string, unknown>;
+  return typeof event.source === 'string'
+    && ['heartbeat_ingested', 'node_reconciled', 'alert_changed'].includes(event.source)
+    && typeof event.occurred_at === 'string'
+    && Number.isFinite(Date.parse(event.occurred_at))
+    && [event.node_id, event.node_uid, event.client_id, event.reason]
+      .every((field) => field == null || typeof field === 'string')
+    && (event.source !== 'alert_changed'
+      || (typeof event.event_id === 'string' && event.event_id.length > 0));
+}
 
 const formatClock = (value: string): string =>
   new Intl.DateTimeFormat('pt-BR', {
@@ -98,8 +113,8 @@ export function RealtimeRefresh({
 
     const handleRefresh = (event: MessageEvent<string>) => {
       try {
-        const payload = JSON.parse(event.data) as DashboardRefreshEvent;
-        if (!payload || !['heartbeat_ingested', 'node_reconciled'].includes(payload.source) || !Number.isFinite(Date.parse(payload.occurred_at))) return;
+        const payload: unknown = JSON.parse(event.data);
+        if (!isDashboardRefreshEvent(payload)) return;
         const fleetReconciled = payload.source === 'node_reconciled' && payload.node_id == null;
         if (scope === 'node' && payload.node_id !== nodeId && !fleetReconciled) return;
         setStreamState('live');

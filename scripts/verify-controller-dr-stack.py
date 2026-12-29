@@ -181,7 +181,7 @@ class Stack:
         ready = False
         for _ in range(60):
             check = subprocess.run(['docker', 'exec', self.names['db'], 'pg_isready',
-                                    '-U', 'dr_verify', '-d', 'monitor_qa'],
+                                    '-h', '127.0.0.1', '-U', 'dr_verify', '-d', 'monitor_qa'],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if check.returncode == 0:
                 ready = True

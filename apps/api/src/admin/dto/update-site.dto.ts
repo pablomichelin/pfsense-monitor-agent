@@ -19,17 +19,17 @@ export class UpdateSiteDto {
   @IsOptional()
   @IsString()
   @MaxLength(120)
-  city?: string;
+  city?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(120)
-  state?: string;
+  state?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(64)
-  timezone?: string;
+  timezone?: string | null;
 
   @IsOptional()
   @IsString()

@@ -22,10 +22,11 @@ require.extensions['.ts'] = (mod, filename) => {
   });
   mod._compile(outputText, filename);
 };
-let MfaService, NodeSecretCryptoService, appConfig;
+let MfaService, NodeSecretCryptoService, AuditService, appConfig;
 try {
   ({ MfaService } = require('../src/auth/mfa.service.ts'));
   ({ NodeSecretCryptoService } = require('../src/common/node-secret-crypto.service.ts'));
+  ({ AuditService } = require('../src/audit/audit.service.ts'));
   ({ appConfig } = require('../src/config/app-config.ts'));
 } finally {
   if (previousLoader) require.extensions['.ts'] = previousLoader;
@@ -35,23 +36,41 @@ try {
 const userId = '20000000-0000-4000-8000-000000000001';
 const input = { userId, email: 'mfa-fixture@example.invalid' };
 
-function fixture({ rejectEnableWrite = false } = {}) {
+function fixture({ rejectEnableWrite = false, rejectEnabledAudit = false } = {}) {
   const state = {
     user: {
       id: userId, role: 'admin', mfaEnabled: false, mfaSecret: null, mfaEnrolledAt: null,
       mfaFailedAttemptCount: 2, mfaFailedWindowStart: new Date('2026-01-01T00:00:00Z'),
     },
     recoveryCodes: [{ userId, codeHash: 'previous-synthetic-entry' }],
+    auditLogs: [],
     events: [],
   };
   let inTransaction = false;
+  let rejectNextEnabledAudit = rejectEnabledAudit;
+  const writeAudit = (data, auditLogs) => {
+    assert.equal(data.actorId, userId);
+    state.events.push(data.action);
+    if (rejectNextEnabledAudit && data.action === 'auth.mfa.enabled') {
+      rejectNextEnabledAudit = false;
+      throw new Error('synthetic audit failure');
+    }
+    auditLogs.push(structuredClone(data));
+  };
   const db = {
+    auditLog: {
+      create: async ({ data }) => {
+        assert.equal(inTransaction, false);
+        writeAudit(data, state.auditLogs);
+      },
+    },
     $transaction: async (run) => {
       assert.equal(inTransaction, false);
       inTransaction = true;
       let locked = false;
       const user = structuredClone(state.user);
       let recoveryCodes = structuredClone(state.recoveryCodes);
+      const auditLogs = structuredClone(state.auditLogs);
       const assertLocked = () => assert.ok(locked, 'enrollment state must be accessed after acquiring the user lock');
       const tx = {
         $queryRaw: async (sql, id) => {
@@ -89,11 +108,18 @@ function fixture({ rejectEnableWrite = false } = {}) {
             recoveryCodes.push(...structuredClone(data));
           },
         },
+        auditLog: {
+          create: async ({ data }) => {
+            assertLocked();
+            writeAudit(data, auditLogs);
+          },
+        },
       };
       try {
         const result = await run(tx);
         state.user = user;
         state.recoveryCodes = recoveryCodes;
+        state.auditLogs = auditLogs;
         state.events.push('commit');
         return result;
       } finally {
@@ -102,13 +128,7 @@ function fixture({ rejectEnableWrite = false } = {}) {
     },
   };
   const crypto = new NodeSecretCryptoService();
-  const service = new MfaService(db, crypto, {
-    record: async ({ actorId, action }) => {
-      assert.equal(inTransaction, false);
-      assert.equal(actorId, userId);
-      state.events.push(action);
-    },
-  }, {});
+  const service = new MfaService(db, crypto, new AuditService(db), {});
   return { state, service, crypto };
 }
 
@@ -150,7 +170,7 @@ test('valid TOTP enrollment commits the enabled flag and one set of recovery has
   }));
   assert.deepEqual(state.events, [
     'user lock', 'read user', 'delete old hashes', 'write recovery hashes',
-    'write user', 'commit', 'auth.mfa.enabled',
+    'write user', 'auth.mfa.enabled', 'commit',
   ]);
 
   const committed = structuredClone({ user: state.user, codes: state.recoveryCodes });
@@ -179,4 +199,34 @@ test('a failed enable write leaves the pending enrollment and recovery hashes in
     { message: 'synthetic write failure' });
   assert.deepEqual({ user: state.user, codes: state.recoveryCodes }, pending);
   assert.deepEqual(state.events, ['user lock', 'read user', 'delete old hashes', 'write recovery hashes']);
+});
+
+test('an enrollment audit failure rolls back activation and recovery hashes, and confirmation can be retried', async () => {
+  const { state, service } = fixture({ rejectEnabledAudit: true });
+  const setup = await service.startEnrollment(input);
+  const pending = structuredClone({ user: state.user, codes: state.recoveryCodes, audits: state.auditLogs });
+  state.events.length = 0;
+
+  await assert.rejects(service.confirmEnrollment({ userId, code: authenticator.generate(setup.secret) }),
+    { message: 'synthetic audit failure' });
+  assert.deepEqual({ user: state.user, codes: state.recoveryCodes, audits: state.auditLogs }, pending);
+  assert.deepEqual(state.events, [
+    'user lock', 'read user', 'delete old hashes', 'write recovery hashes',
+    'write user', 'auth.mfa.enabled',
+  ]);
+
+  state.events.length = 0;
+  const { recovery_codes: codes } = await service.confirmEnrollment({
+    userId, code: authenticator.generate(setup.secret),
+  });
+  assert.equal(state.user.mfaEnabled, true);
+  assert.equal(codes.length, appConfig.mfa.recoveryCodeCount);
+  assert.deepEqual(state.recoveryCodes, codes.map((code) => ({
+    userId, codeHash: createHash('sha256').update(code.replace('-', '')).digest('hex'),
+  })));
+  assert.equal(state.auditLogs.filter((entry) => entry.action === 'auth.mfa.enabled').length, 1);
+  assert.deepEqual(state.events, [
+    'user lock', 'read user', 'delete old hashes', 'write recovery hashes',
+    'write user', 'auth.mfa.enabled', 'commit',
+  ]);
 });

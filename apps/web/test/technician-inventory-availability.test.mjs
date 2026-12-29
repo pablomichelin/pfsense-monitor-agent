@@ -9,14 +9,14 @@ class ApiError extends Error {
   }
 }
 
-function fixture(permissions, detailFailure, { expanded = false, inventoryFailure } = {}) {
+function fixture(permissions, detailFailure, { expanded = false, inventoryFailure, accountStatus = 'active' } = {}) {
   const reads = [];
   const listRequests = [];
   const detailRequests = [];
   const node = { id: 'qa-firewall' };
   const technician = {
     id: 'qa-tech', full_name: 'Técnico sintético', login_username: 'qa-tech', status: 'active',
-    node_accounts: [{ id: 'qa-account', node_id: node.id, hostname: 'qa.example.test', status: 'active' }],
+    node_accounts: [{ id: 'qa-account', node_id: node.id, hostname: 'qa.example.test', status: accountStatus }],
   };
   const otherTechnician = { ...technician, id: 'qa-other', full_name: 'Segunda técnica sintética' };
   const route = sourceLoader({
@@ -70,7 +70,7 @@ test('one failed technician detail keeps the other accounts and discloses partia
   assert.match(matrix, /Técnico sintético.*qa\.example\.test/);
   assert.match(matrix, /Segunda técnica sintética.*Contas indisponíveis/);
   const totals = elements(tree).find((item) => item.type === 'hero').props.stats;
-  assert.deepEqual(totals.map((item) => item.value), ['2', '1 confirmada(s)']);
+  assert.deepEqual(totals.map((item) => item.value), ['2', '1 confirmada(s)', '0']);
 });
 
 test('detail read still redirects on session expiry', async () => {
@@ -110,3 +110,17 @@ test('an inventory outage preserves the technician matrix with no batch actions'
   const expired = fixture(permissions, undefined, { inventoryFailure: 401 });
   await assert.rejects(expired.route, { url: '/login' });
 });
+
+for (const [status, label] of [['delete_pending', 'Remoção pendente'], ['disable_pending', 'Desativação pendente']]) {
+  test(`the matrix shows ${status} without presenting a completed revocation`, async () => {
+    const { route } = fixture(['technicians.view'], undefined, { expanded: true, accountStatus: status });
+    const tree = await route();
+    const tabs = elements(tree).find((item) => item.type === 'action-tabs').props.tabs;
+    const matrix = textOf(tabs[0].content);
+    assert.ok(matrix.includes(label), matrix);
+    assert.match(matrix, /1 revogação\(ões\) pendente\(s\)/);
+    const totals = elements(tree).find((item) => item.type === 'hero').props.stats;
+    assert.equal(totals.find(item => item.label === 'Revogações pendentes').value, '1');
+    assert.equal(totals.find(item => item.label === 'Contas ativas confirmadas').value, '0');
+  });
+}

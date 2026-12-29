@@ -61,6 +61,15 @@ const DELIVERY_STATUS_LABELS: Record<string, string> = {
 
 type ClientOption = { id: string; name: string; code: string };
 
+function RemoveSecretField({ name }: { name: string }) {
+  return (
+    <label className="mt-1 flex items-center gap-2 text-xs text-muted">
+      <input type="checkbox" name={`remove_${name}`} />
+      Remover este campo salvo (mesmo se preenchido acima)
+    </label>
+  );
+}
+
 function ChannelTypeFields({
   type,
   channel,
@@ -93,18 +102,21 @@ function ChannelTypeFields({
             <option value="PUT">PUT</option>
           </select>
         </label>
-        <label className="block">
-          <span className={labelClass}>
-            Authorization header {isEdit ? '(vazio = manter atual)' : ''}
-          </span>
-          <input
-            name="auth_header"
-            type="password"
-            autoComplete="off"
-            className={inputClass}
-            placeholder={isEdit && channel?.has_secrets ? '••••••••' : 'Bearer …'}
-          />
-        </label>
+        <div className="block">
+          <label>
+            <span className={labelClass}>
+              Authorization header {isEdit ? '(vazio = manter atual)' : ''}
+            </span>
+            <input
+              name="auth_header"
+              type="password"
+              autoComplete="off"
+              className={inputClass}
+              placeholder={isEdit && channel?.has_secrets ? '••••••••' : 'Bearer …'}
+            />
+          </label>
+          {isEdit && channel?.has_secrets ? <RemoveSecretField name="auth_header" /> : null}
+        </div>
       </>
     );
   }
@@ -132,6 +144,20 @@ function ChannelTypeFields({
             />
           </label>
         </div>
+        <label className="block">
+          <span className={labelClass}>Segurança SMTP</span>
+          <select name="smtp_security" defaultValue={String(config.smtp_security ?? 'auto')} className={selectClass}>
+            <option value="auto">Automático (TLS na 465; STARTTLS se anunciado)</option>
+            <option value="starttls">STARTTLS obrigatório (geralmente porta 587)</option>
+            <option value="tls">TLS implícito (geralmente porta 465)</option>
+            <option value="none">Sem TLS (relay local)</option>
+          </select>
+          <span className="mt-1 block text-xs text-muted">
+            Automático mantém relays antigos sem TLS quando STARTTLS não é anunciado.
+            Para exigir conexão cifrada, selecione STARTTLS obrigatório ou TLS implícito.
+            Certificados TLS são sempre verificados.
+          </span>
+        </label>
         <div className="grid gap-3 md:grid-cols-2">
           <label className="block">
             <span className={labelClass}>From</span>
@@ -153,19 +179,25 @@ function ChannelTypeFields({
           </label>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="block">
-            <span className={labelClass}>SMTP user {isEdit ? '(vazio = manter)' : ''}</span>
-            <input name="smtp_user" autoComplete="off" className={inputClass} />
-          </label>
-          <label className="block">
-            <span className={labelClass}>SMTP password {isEdit ? '(vazio = manter)' : ''}</span>
-            <input
-              name="smtp_password"
-              type="password"
-              autoComplete="new-password"
-              className={inputClass}
-            />
-          </label>
+          <div className="block">
+            <label>
+              <span className={labelClass}>SMTP user {isEdit ? '(vazio = manter)' : ''}</span>
+              <input name="smtp_user" autoComplete="off" className={inputClass} />
+            </label>
+            {isEdit && channel?.has_secrets ? <RemoveSecretField name="smtp_user" /> : null}
+          </div>
+          <div className="block">
+            <label>
+              <span className={labelClass}>SMTP password {isEdit ? '(vazio = manter)' : ''}</span>
+              <input
+                name="smtp_password"
+                type="password"
+                autoComplete="new-password"
+                className={inputClass}
+              />
+            </label>
+            {isEdit && channel?.has_secrets ? <RemoveSecretField name="smtp_password" /> : null}
+          </div>
         </div>
       </>
     );
@@ -182,16 +214,19 @@ function ChannelTypeFields({
           className={inputClass}
         />
       </label>
-      <label className="block">
-        <span className={labelClass}>Bot token {isEdit ? '(vazio = manter atual)' : ''}</span>
-        <input
-          name="bot_token"
-          type="password"
-          autoComplete="off"
-          className={inputClass}
-          placeholder={isEdit && channel?.has_secrets ? '••••••••' : ''}
-        />
-      </label>
+      <div className="block">
+        <label>
+          <span className={labelClass}>Bot token {isEdit ? '(vazio = manter atual)' : ''}</span>
+          <input
+            name="bot_token"
+            type="password"
+            autoComplete="off"
+            className={inputClass}
+            placeholder={isEdit && channel?.has_secrets ? '••••••••' : ''}
+          />
+        </label>
+        {isEdit && channel?.has_secrets ? <RemoveSecretField name="bot_token" /> : null}
+      </div>
     </>
   );
 }

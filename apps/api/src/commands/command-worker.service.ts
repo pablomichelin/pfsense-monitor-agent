@@ -177,6 +177,14 @@ export class CommandWorkerService implements OnModuleInit, OnModuleDestroy {
       }
 
       const scheduled = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM nodes WHERE id = ${command.nodeId}::uuid FOR UPDATE`;
+        if (definition.maxConcurrentPerNode > 0) {
+          const active = await tx.nodeCommand.count({
+            where: { nodeId: command.nodeId, type: command.type,
+              status: { in: [NodeCommandStatus.pending, ...IN_FLIGHT_STATUSES] } },
+          });
+          if (active >= definition.maxConcurrentPerNode) return false;
+        }
         const changed = await tx.nodeCommand.updateMany({
           where: {
             id: command.id,
@@ -314,7 +322,6 @@ export class CommandWorkerService implements OnModuleInit, OnModuleDestroy {
         status: {
           in: ['pending', 'running'],
         },
-        commands: { some: {} },
       },
       orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
       select: {

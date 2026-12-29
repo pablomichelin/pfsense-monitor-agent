@@ -23,6 +23,7 @@ import {
   parseStoredBackupPolicy,
   resolveBackupFreshnessAt,
 } from '../nodes/backup-policy.util';
+import { technicianCommandState } from '../node-commands/technician-account-state';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   BatchPasswordResetTechnicianDto,
@@ -67,7 +68,7 @@ const accountDetailInclude = {
   node: { select: { hostname: true, displayName: true } },
 } satisfies Prisma.TechnicianNodeAccountInclude;
 
-function technicianAccountDetail(account: Prisma.TechnicianNodeAccountGetPayload<{ include: typeof accountDetailInclude }>) {
+function technicianAccountDetail(account: Omit<Prisma.TechnicianNodeAccountGetPayload<{ include: typeof accountDetailInclude }>, 'status'> & { status: string }) {
   return {
     id: account.id,
     node_id: account.nodeId,
@@ -88,6 +89,14 @@ export class TechniciansService {
     private readonly orchestrator: CommandOrchestratorService,
     private readonly accessPolicy: AccessPolicyService,
   ) {}
+
+  private async accountStates<T extends { lastCommandId: string | null }>(accounts: T[]) {
+    const ids = accounts.flatMap((account) => account.lastCommandId ? [account.lastCommandId] : []);
+    const commands = ids.length ? await this.prisma.nodeCommand.findMany({ where: { id: { in: ids } } }) : [];
+    const byId = new Map(commands.map((command) => [command.id, command]));
+    return accounts.map((account) => ({ ...account,
+      ...technicianCommandState(account.lastCommandId ? byId.get(account.lastCommandId) : undefined) }));
+  }
 
   private assertGlobalRegistryAccess(actor: AccessActor): void {
     if (!this.accessPolicy.hasGlobalClientScope(actor)) {
@@ -252,26 +261,24 @@ export class TechniciansService {
       revoked_at: technician.revokedAt?.toISOString() ?? null,
     });
 
-    const items = includeAccounts
-      ? (await this.prisma.technician.findMany({
-          ...listQuery,
-          include: {
-            nodeAccounts: {
-              where: accountScope,
-              include: accountDetailInclude,
-              orderBy: { updatedAt: 'desc' },
-            },
-          },
-        })).map((technician) => ({
-          ...summarize(technician, technician.nodeAccounts.length),
-          node_accounts: technician.nodeAccounts.map(technicianAccountDetail),
-        }))
-      : (await this.prisma.technician.findMany({
-          ...listQuery,
-          include: {
-            _count: { select: { nodeAccounts: { where: accountScope } } },
-          },
-        })).map((technician) => summarize(technician, technician._count.nodeAccounts));
+    let items;
+    if (includeAccounts) {
+      const technicians = await this.prisma.technician.findMany({
+        ...listQuery,
+        include: { nodeAccounts: { where: accountScope, include: accountDetailInclude, orderBy: { updatedAt: 'desc' } } },
+      });
+      const accounts = await this.accountStates(technicians.flatMap((technician) => technician.nodeAccounts));
+      const byId = new Map(accounts.map((account) => [account.id, account]));
+      items = technicians.map((technician) => ({
+        ...summarize(technician, technician.nodeAccounts.length),
+        node_accounts: technician.nodeAccounts.map((account) => technicianAccountDetail(byId.get(account.id)!)),
+      }));
+    } else {
+      items = (await this.prisma.technician.findMany({
+        ...listQuery,
+        include: { _count: { select: { nodeAccounts: { where: accountScope } } } },
+      })).map((technician) => summarize(technician, technician._count.nodeAccounts));
+    }
 
     return {
       generated_at: new Date().toISOString(),
@@ -306,7 +313,7 @@ export class TechniciansService {
         notes: this.accessPolicy.hasGlobalClientScope(actor) ? technician.notes : null,
         created_at: technician.createdAt.toISOString(),
         revoked_at: technician.revokedAt?.toISOString() ?? null,
-        node_accounts: technician.nodeAccounts.map(technicianAccountDetail),
+        node_accounts: (await this.accountStates(technician.nodeAccounts)).map(technicianAccountDetail),
       },
     };
   }
@@ -339,7 +346,7 @@ export class TechniciansService {
       generated_at: new Date().toISOString(),
       node_id: node.id,
       hostname: node.hostname,
-      items: accounts.map((account) => ({
+      items: (await this.accountStates(accounts)).map((account) => ({
         id: account.id,
         technician_id: account.technicianId,
         technician_full_name: account.technician.fullName,
@@ -556,27 +563,9 @@ export class TechniciansService {
     const latestBackupAt = (await this.fetchLatestBackupAtByNode([nodeId])).get(nodeId) ?? null;
     this.assertProvisionAllowed(node, pfsenseUsername, latestBackupAt);
 
-    const account = await this.prisma.technicianNodeAccount.upsert({
-      where: {
-        technicianId_nodeId: {
-          technicianId: technician.id,
-          nodeId,
-        },
-      },
-      create: {
-        technicianId: technician.id,
-        nodeId,
-        pfsenseUsername,
-        privilegeProfile,
-        status: TechnicianNodeAccountStatus.pending_create,
-      },
-      update: {
-        pfsenseUsername,
-        privilegeProfile,
-        status: TechnicianNodeAccountStatus.pending_create,
-        lastError: null,
-      },
-    });
+    const account = await this.prisma.technicianNodeAccount.findUnique({
+      where: { technicianId_nodeId: { technicianId: technician.id, nodeId } },
+    }) ?? { id: randomUUID() };
 
     const command = await this.orchestrator.enqueueCommand({
       nodeId,
@@ -590,11 +579,6 @@ export class TechniciansService {
         privilege_profile: privilegeProfile,
         password,
       },
-    });
-
-    await this.prisma.technicianNodeAccount.update({
-      where: { id: account.id },
-      data: { lastCommandId: command.id },
     });
 
     await this.prisma.auditLog.create({
@@ -668,15 +652,6 @@ export class TechniciansService {
         account_id: account.id,
         pfsense_username: pfsenseUsername,
         password,
-      },
-    });
-
-    await this.prisma.technicianNodeAccount.update({
-      where: { id: account.id },
-      data: {
-        lastCommandId: command.id,
-        status: TechnicianNodeAccountStatus.password_reset_pending,
-        lastError: null,
       },
     });
 
@@ -757,41 +732,6 @@ export class TechniciansService {
       { backupBeforeProvision },
     );
 
-    const upsertAccountOnEnqueued = async (
-      nodeId: string,
-      commandId: string | null,
-      meta: Record<string, unknown> | undefined,
-      status: TechnicianNodeAccountStatus,
-    ) => {
-      if (!meta?.ok) {
-        return;
-      }
-
-      await this.prisma.technicianNodeAccount.upsert({
-        where: {
-          technicianId_nodeId: {
-            technicianId: technician.id,
-            nodeId,
-          },
-        },
-        create: {
-          technicianId: technician.id,
-          nodeId,
-          pfsenseUsername: technician.loginUsername,
-          privilegeProfile,
-          status,
-          lastCommandId: String(meta.command_id ?? commandId),
-        },
-        update: {
-          pfsenseUsername: technician.loginUsername,
-          privilegeProfile,
-          status,
-          lastCommandId: String(meta.command_id ?? commandId),
-          lastError: null,
-        },
-      });
-    };
-
     const createBatch =
       createNodeIds.length > 0
         ? await this.enqueueBatchTechnicianCommand({
@@ -806,14 +746,6 @@ export class TechniciansService {
             ipAddress,
             auditTotalNodes: uniqueNodeIds.length,
             auditAction: 'technician.batch_provision',
-            onEnqueued: async (nodeId, commandId, meta) => {
-              await upsertAccountOnEnqueued(
-                nodeId,
-                commandId,
-                meta,
-                TechnicianNodeAccountStatus.pending_create,
-              );
-            },
           })
         : { batch: null, enqueueResults: [] as BatchTechnicianResultItem[] };
 
@@ -831,14 +763,6 @@ export class TechniciansService {
             ipAddress,
             auditTotalNodes: uniqueNodeIds.length,
             auditAction: 'technician.batch_provision_password_sync',
-            onEnqueued: async (nodeId, commandId, meta) => {
-              await upsertAccountOnEnqueued(
-                nodeId,
-                commandId,
-                meta,
-                TechnicianNodeAccountStatus.password_reset_pending,
-              );
-            },
           })
         : { batch: null, enqueueResults: [] as BatchTechnicianResultItem[] };
 
@@ -847,6 +771,11 @@ export class TechniciansService {
       for (const item of backupQueue) {
         try {
           const backupCommand = await this.prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM nodes WHERE id = ${item.node_id}::uuid FOR UPDATE`;
+            const owner = await tx.technicianNodeAccount.findUnique({
+              where: { technicianId_nodeId: { technicianId: technician.id, nodeId: item.node_id } },
+            });
+            if (owner) item.follow_up.account_id = owner.id;
             const created = await this.orchestrator.enqueueCommand({
               nodeId: item.node_id,
               type: NodeCommandType.config_backup_now,
@@ -857,9 +786,18 @@ export class TechniciansService {
             }, tx);
             // The heartbeat must not see the backup until the account is linked:
             // an immediate upload can otherwise consume a seemingly stale intent.
-            await tx.technicianNodeAccount.update({
-              where: { id: item.follow_up.account_id },
-              data: { lastCommandId: created.id, lastError: null },
+            await tx.technicianNodeAccount.upsert({
+              where: { technicianId_nodeId: { technicianId: technician.id, nodeId: item.node_id } },
+              create: {
+                id: item.follow_up.account_id, technicianId: technician.id, nodeId: item.node_id,
+                pfsenseUsername: technician.loginUsername, privilegeProfile,
+                status: item.follow_up.action === 'local_user_set_password'
+                  ? TechnicianNodeAccountStatus.password_reset_pending : TechnicianNodeAccountStatus.pending_create,
+                lastCommandId: created.id,
+              },
+              update: { lastCommandId: created.id, lastError: null,
+                status: item.follow_up.action === 'local_user_set_password'
+                  ? TechnicianNodeAccountStatus.password_reset_pending : TechnicianNodeAccountStatus.pending_create },
             });
             return created;
           });
@@ -962,31 +900,6 @@ export class TechniciansService {
       ipAddress,
       auditTotalNodes: uniqueNodeIds.length,
       auditAction: 'technician.batch_password_reset',
-      onEnqueued: async (nodeId, _commandId, meta) => {
-        if (!meta?.ok) {
-          return;
-        }
-
-        const account = await this.prisma.technicianNodeAccount.findUnique({
-          where: {
-            technicianId_nodeId: {
-              technicianId: technician.id,
-              nodeId,
-            },
-          },
-        });
-
-        if (account) {
-          await this.prisma.technicianNodeAccount.update({
-            where: { id: account.id },
-            data: {
-              lastCommandId: String(meta.command_id ?? ''),
-              status: TechnicianNodeAccountStatus.password_reset_pending,
-              lastError: null,
-            },
-          });
-        }
-      },
     });
 
     const results = [...skipped, ...enqueueResults];
@@ -1103,31 +1016,9 @@ export class TechniciansService {
 
     for (const { nodeId, userExists, needsBackup } of eligible) {
 
-      const account = await this.prisma.technicianNodeAccount.upsert({
-        where: {
-          technicianId_nodeId: {
-            technicianId: technician.id,
-            nodeId,
-          },
-        },
-        create: {
-          technicianId: technician.id,
-          nodeId,
-          pfsenseUsername,
-          privilegeProfile,
-          status: userExists
-            ? TechnicianNodeAccountStatus.password_reset_pending
-            : TechnicianNodeAccountStatus.pending_create,
-        },
-        update: {
-          pfsenseUsername,
-          privilegeProfile,
-          lastError: null,
-          status: userExists
-            ? TechnicianNodeAccountStatus.password_reset_pending
-            : TechnicianNodeAccountStatus.pending_create,
-        },
-      });
+      const account = await this.prisma.technicianNodeAccount.findUnique({
+        where: { technicianId_nodeId: { technicianId: technician.id, nodeId } },
+      }) ?? { id: randomUUID() };
 
       const basePayload = {
         technician_id: technician.id,
@@ -1237,26 +1128,9 @@ export class TechniciansService {
 
       eligibleNodeIds.push(nodeId);
 
-      const account = await this.prisma.technicianNodeAccount.upsert({
-        where: {
-          technicianId_nodeId: {
-            technicianId: technician.id,
-            nodeId,
-          },
-        },
-        create: {
-          technicianId: technician.id,
-          nodeId,
-          pfsenseUsername,
-          privilegeProfile: 'admin_full',
-          status: TechnicianNodeAccountStatus.password_reset_pending,
-        },
-        update: {
-          pfsenseUsername,
-          lastError: null,
-          status: TechnicianNodeAccountStatus.password_reset_pending,
-        },
-      });
+      const account = await this.prisma.technicianNodeAccount.findUnique({
+        where: { technicianId_nodeId: { technicianId: technician.id, nodeId } },
+      }) ?? { id: randomUUID() };
 
       payloadByNode[nodeId] = {
         technician_id: technician.id,
@@ -1290,11 +1164,6 @@ export class TechniciansService {
     ipAddress?: string;
     auditTotalNodes: number;
     auditAction: string;
-    onEnqueued?: (
-      nodeId: string,
-      commandId: string | null,
-      meta: Record<string, unknown> | undefined,
-    ) => Promise<void>;
   }) {
     const enqueueResults: BatchTechnicianResultItem[] = [];
 
@@ -1330,10 +1199,6 @@ export class TechniciansService {
       const meta = metadataResults.find((entry) => entry.node_id === nodeId);
 
       if (meta?.ok) {
-        if (input.onEnqueued) {
-          await input.onEnqueued(nodeId, (meta.command_id as string | undefined) ?? null, meta);
-        }
-
         enqueueResults.push({
           node_id: nodeId,
           hostname: node.hostname,
@@ -1597,18 +1462,6 @@ export class TechniciansService {
         pfsense_username: pfsenseUsername,
         technician_id: account.technicianId,
         account_id: account.id,
-      },
-    });
-
-    await this.prisma.technicianNodeAccount.update({
-      where: { id: account.id },
-      data: {
-        lastCommandId: command.id,
-        status:
-          input.action === 'delete'
-            ? TechnicianNodeAccountStatus.removed
-            : TechnicianNodeAccountStatus.disabled,
-        lastError: null,
       },
     });
 
@@ -2044,23 +1897,8 @@ export class TechniciansService {
     for (const nodeId of input.eligibleNodeIds) {
       const node = input.nodeById.get(nodeId)!;
       const meta = metadataResults.find((entry) => entry.node_id === nodeId);
-      const account = input.accountByNodeId.get(nodeId);
 
       if (meta?.ok) {
-        if (account) {
-          await this.prisma.technicianNodeAccount.update({
-            where: { id: account.id },
-            data: {
-              lastCommandId: String(meta.command_id ?? ''),
-              status:
-                input.action === 'delete'
-                  ? TechnicianNodeAccountStatus.removed
-                  : TechnicianNodeAccountStatus.disabled,
-              lastError: null,
-            },
-          });
-        }
-
         enqueueResults.push({
           node_id: nodeId,
           hostname: node.hostname,

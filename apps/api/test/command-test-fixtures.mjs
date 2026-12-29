@@ -24,6 +24,7 @@ function matches(row, where = {}) {
     const actual = row[key];
     if (value && typeof value === 'object' && !(value instanceof Date)) {
       if ('in' in value) return value.in.includes(actual);
+      if ('not' in value && !('path' in value)) return actual !== value.not;
       if ('path' in value) {
         const atPath = value.path.reduce((entry, part) => entry?.[part], actual);
         if (value.equals === Prisma.AnyNull) return atPath == null;
@@ -91,7 +92,13 @@ export function fixture(initial = [], { rollback = false } = {}) {
         state.nodeWrites.push(structuredClone(data)); Object.assign(state.node, data); return structuredClone(state.node);
       },
     },
-    technicianNodeAccount: { updateMany: async ({ where, data }) => {
+    technicianNodeAccount: {
+      findUnique: async () => structuredClone(state.account),
+      upsert: async ({ create, update }) => {
+        state.account = state.account ? Object.assign(state.account, update) : structuredClone(create);
+        return structuredClone(state.account);
+      },
+      updateMany: async ({ where, data }) => {
       state.accountWrites.push({ where, data });
       if (!matches(state.account, where)) return { count: 0 };
       Object.assign(state.account, data); return { count: 1 };

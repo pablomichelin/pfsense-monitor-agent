@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import test from 'node:test';
-import { EmailNotificationProvider } from '../dist/notifications/providers/email.provider.js';
+import { loadServiceModule } from './report202-admin-test-support.mjs';
+
+const { EmailNotificationProvider } = loadServiceModule('notifications/providers/email.provider');
 
 const message = { subject: 'Synthetic alert', body: 'QA only' };
 

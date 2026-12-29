@@ -16,6 +16,7 @@ import {
   Prisma,
   TechnicianNodeAccountStatus,
 } from '@prisma/client';
+import { reconcileTechnicianAccount } from './technician-account-state';
 import { restoreCommandMaintenance } from './command-maintenance';
 import { reconcileCommandBatchStatus } from '../commands/command-batch-status';
 import { getCommandDefinition } from '../commands/command-registry';
@@ -435,6 +436,8 @@ export class NodeCommandsService implements OnModuleInit, OnModuleDestroy {
   }): Promise<CommandAckResponse> {
     const durableDelivery = await this.supportsDurableDelivery(input.nodeId);
     return this.prisma.$transaction(async (tx) => {
+      // Same admission lock as enqueue/retry; node -> global capacity -> command.
+      await tx.$queryRaw`SELECT id FROM nodes WHERE id = ${input.nodeId}::uuid FOR UPDATE`;
       const where = { id: input.commandId, nodeId: input.nodeId };
       let command = await tx.nodeCommand.findFirst({ where });
       if (!command) throw new NotFoundException('command not found');
@@ -473,6 +476,14 @@ export class NodeCommandsService implements OnModuleInit, OnModuleDestroy {
         if (occupied >= maxConcurrent) {
           throw new ConflictException('global command concurrency limit reached');
         }
+      }
+      const perNode = getCommandDefinition(command.type).maxConcurrentPerNode;
+      if (perNode > 0) {
+        const occupied = await tx.nodeCommand.count({
+          where: { nodeId: input.nodeId, type: command.type, id: { not: command.id },
+            status: { in: [NodeCommandStatus.picked_up, NodeCommandStatus.running] } },
+        });
+        if (occupied >= perNode) throw new ConflictException('node command concurrency limit reached');
       }
       const changed = await tx.nodeCommand.updateMany({
         where: {
@@ -546,6 +557,9 @@ export class NodeCommandsService implements OnModuleInit, OnModuleDestroy {
     input: Parameters<NodeCommandsService['reportCommandResult']>[0],
     tx: Prisma.TransactionClient,
   ): Promise<{ ok: true; command_id: string; status: NodeCommandStatus; delivery_attempt?: number; backupCommand?: NodeCommand }> {
+    // Terminal paths can restore maintenance. Match ACK's node -> command
+    // order before any command row can be locked by a CAS.
+    await tx.$queryRaw`SELECT id FROM nodes WHERE id = ${input.nodeId}::uuid FOR UPDATE`;
     const command = await tx.nodeCommand.findFirst({
       where: { id: input.commandId, nodeId: input.nodeId },
     });
@@ -662,55 +676,7 @@ export class NodeCommandsService implements OnModuleInit, OnModuleDestroy {
     errorMessage?: string,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
-    if (
-      command.type !== NodeCommandType.local_user_create &&
-      command.type !== NodeCommandType.local_user_set_password
-    ) {
-      return;
-    }
-
-    const payload =
-      command.payloadJson &&
-      typeof command.payloadJson === 'object' &&
-      !Array.isArray(command.payloadJson)
-        ? (command.payloadJson as Record<string, unknown>)
-        : null;
-
-    const accountId =
-      typeof payload?.account_id === 'string' ? payload.account_id : null;
-    const technicianId =
-      typeof payload?.technician_id === 'string' ? payload.technician_id.trim() : null;
-
-    const accountWhere = accountId
-      ? { id: accountId }
-      : technicianId
-        ? { technicianId, nodeId: command.nodeId }
-        : null;
-
-    if (!accountWhere) {
-      return;
-    }
-
-    if (status === 'succeeded') {
-      await db.technicianNodeAccount.updateMany({
-        where: { ...accountWhere, lastCommandId: command.id },
-        data: {
-          status: TechnicianNodeAccountStatus.active,
-          lastSyncedAt: new Date(),
-          lastError: null,
-        },
-      });
-      return;
-    }
-
-    const truncatedError = (errorMessage ?? 'command failed').trim().slice(0, 500);
-    await db.technicianNodeAccount.updateMany({
-      where: { ...accountWhere, lastCommandId: command.id },
-      data: {
-        status: TechnicianNodeAccountStatus.failed,
-        lastError: truncatedError,
-      },
-    });
+    await reconcileTechnicianAccount(db, command, status, errorMessage);
   }
 
   async countActiveUpgradeCommandsGlobal(): Promise<number> {
@@ -894,7 +860,10 @@ export class NodeCommandsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async restoreMaintenanceModeIfNeeded(command: NodeCommand, restoredAt: Date): Promise<void> {
-    await this.prisma.$transaction((tx) => restoreCommandMaintenance(tx, command, restoredAt));
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM nodes WHERE id = ${command.nodeId}::uuid FOR UPDATE`;
+      await restoreCommandMaintenance(tx, command, restoredAt);
+    });
   }
 
   private async findActiveCommand(nodeId: string, commandId: string, db: Prisma.TransactionClient) {
@@ -941,6 +910,7 @@ export class NodeCommandsService implements OnModuleInit, OnModuleDestroy {
     let transitionedCount = 0;
     for (const candidate of expired) {
       const transitioned = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM nodes WHERE id = ${candidate.nodeId}::uuid FOR UPDATE`;
         const changed = await tx.nodeCommand.updateMany({
           where: { id: candidate.id, status: { in: ACTIVE_STATUSES }, expiresAt: { lte: now } },
           data: { status: NodeCommandStatus.expired, completedAt: now },

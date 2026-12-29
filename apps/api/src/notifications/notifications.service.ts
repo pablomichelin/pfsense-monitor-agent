@@ -397,7 +397,9 @@ export class NotificationsService {
             ? (dto.config_public as Prisma.InputJsonValue)
             : undefined,
         secretsEncrypted:
-          dto.secrets !== undefined ? this.encryptSecrets(dto.secrets) : undefined,
+          dto.secrets !== undefined
+            ? this.mergeSecrets(existing.secretsEncrypted, dto.secrets)
+            : undefined,
       },
     });
 
@@ -665,6 +667,19 @@ export class NotificationsService {
       created_at: channel.createdAt.toISOString(),
       updated_at: channel.updatedAt.toISOString(),
     };
+  }
+
+  private mergeSecrets(existing: string | null, changes: Record<string, unknown>): string | null {
+    // An empty object keeps the existing API's explicit clear-all operation.
+    if (!changes || Object.keys(changes).length === 0) return null;
+
+    const current: Record<string, unknown> = existing
+      ? JSON.parse(this.nodeSecretCrypto.decrypt(existing)) : {};
+    const merged = { ...current, ...changes };
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) delete merged[key];
+    }
+    return this.encryptSecrets(merged);
   }
 
   private encryptSecrets(secrets?: Record<string, unknown>): string | null {

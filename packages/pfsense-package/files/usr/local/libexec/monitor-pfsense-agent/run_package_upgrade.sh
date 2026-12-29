@@ -97,6 +97,20 @@ read_config_value() {
   awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }' "$CONFIG_FILE"
 }
 
+read_heartbeat_mode() {
+  light="$(read_config_value MONITOR_AGENT_LIGHT_HEARTBEAT 2>/dev/null || true)"
+  case "$(printf '%s' "$light" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on) printf 'light'; return ;;
+    0|false|no|off) printf 'normal'; return ;;
+  esac
+  # Older runtime configs stored the mode by name instead of a boolean flag.
+  legacy_mode="$(read_config_value HEARTBEAT_MODE 2>/dev/null || true)"
+  case "$(printf '%s' "$legacy_mode" | tr '[:upper:]' '[:lower:]')" in
+    light) printf 'light' ;;
+    *) printf 'normal' ;;
+  esac
+}
+
 package_upgrade_url_allowed() {
   url="$1"
   controller_url="$(read_config_value CONTROLLER_URL 2>/dev/null || true)"
@@ -214,8 +228,7 @@ fi
 controller_url="$(read_config_value CONTROLLER_URL)"
 node_uid="$(read_config_value NODE_UID)"
 customer_code="$(read_config_value CUSTOMER_CODE)"
-heartbeat_mode="$(read_config_value HEARTBEAT_MODE)"
-heartbeat_mode="${heartbeat_mode:-normal}"
+heartbeat_mode="$(read_heartbeat_mode)"
 
 set +e
 MONITOR_PACKAGE_UPGRADE_MODE=1 \

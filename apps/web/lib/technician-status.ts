@@ -15,6 +15,10 @@ export function technicianAccountStatusLabel(status: TechnicianAccountStatus): s
       return 'Ativa';
     case 'password_reset_pending':
       return 'Reset de senha pendente';
+    case 'disable_pending':
+      return 'Desativação pendente';
+    case 'delete_pending':
+      return 'Remoção pendente';
     case 'disabled':
       return 'Desativada';
     case 'removed':
@@ -34,6 +38,8 @@ export function technicianAccountStatusBadgeVariant(
       return 'success';
     case 'pending_create':
     case 'password_reset_pending':
+    case 'disable_pending':
+    case 'delete_pending':
       return 'info';
     case 'disabled':
       return 'warning';

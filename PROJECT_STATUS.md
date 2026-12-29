@@ -1,18 +1,18 @@
 # PROJECT STATUS — Monitor pfSense (pfs-monitor)
 
-Última atualização em **26/11/2026**.
+Última atualização em **29/12/2026**.
 
-## Controlador candidato
+## Entrega em publicação
 
-| Componente | Em execução, observado em 26/11 | Candidato em QA |
+| Componente | Runtime anterior conferido | Candidato validado |
 |---|---|---|
-| API | 0.14.3 | 0.14.4 |
-| Painel | 1.16.1 | 1.16.2 |
-| Package | 0.5.35 publicado | 0.5.39 em ramo separado, com validação nativa pendente |
+| API | 0.14.3 | 0.14.5 |
+| Painel | 1.16.1 | 1.16.3 |
+| Package | 0.5.35 | 0.5.41 |
 
-Imagens do controlador de QA compiladas da revisão `960709a5f6d598fc869b408cb024bd3a3d650b9b`. Provas em PostgreSQL 17, HTTPS e Chromium com dados sintéticos. Foram validados separadamente heartbeat assinado, tempo real, sessões, auditoria, cadastros concorrentes, seletor de Grupos e Tags, isolamento de cliente e alertas. O candidato mantém as 44 migrations existentes.
+18/18 achados da revisão de dez agentes corrigidos na fonte e aprovados por revisão independente. Validação integrada com PostgreSQL 17 e navegador real, SMTP/TLS em loopback e pfSense/FreeBSD nativo. Nenhuma migration adicionada. Backup anterior e recuperação cifrada no 220 comprovados. A ativação e o rollout serão registrados após sua confirmação. Oito excluídos da frota preservados. Detalhes em `docs/212-CORRECOES-DEZOITO-ACHADOS-2026-12-29.md`.
 
-A migração aditiva de contagens por métrica integra somente o ensaio `b4d73da`. Recuperação do histórico e de retentativas de notificação após reinício continuam abertas. A preparação do controlador e do package não equivale à ativação em produção.
+Continuam fora desta entrega: contagens válidas por métrica no ramo de laboratório, recuperação histórica e retomada durável de notificações após reinício, conforme decisões anteriores. Custódia geográfica do DR continua pendente; o 220 está na mesma LAN.
 
 ## Histórico de 02/11/2026
 

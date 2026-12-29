@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { connect } from 'node:net';
+import { connect, isIP, Socket } from 'node:net';
+import { connect as connectTls } from 'node:tls';
 import {
   NotificationMessage,
   NotificationProvider,
   NotificationSendResult,
 } from './notification-provider.interface';
+
+type SmtpSecurity = 'auto' | 'starttls' | 'tls' | 'none';
 
 @Injectable()
 export class EmailNotificationProvider implements NotificationProvider {
@@ -17,9 +20,13 @@ export class EmailNotificationProvider implements NotificationProvider {
     const port = Number(publicConfig.smtp_port ?? 587);
     const from = String(publicConfig.from ?? '').trim();
     const to = String(publicConfig.to ?? '').trim();
+    const security = String(publicConfig.smtp_security ?? 'auto');
 
     if (!host || !from || !to) {
       return { ok: false, error: 'smtp_host, from and to are required' };
+    }
+    if (!['auto', 'starttls', 'tls', 'none'].includes(security)) {
+      return { ok: false, error: 'invalid smtp_security (auto, starttls, tls or none)' };
     }
 
     const payload = [
@@ -42,6 +49,7 @@ export class EmailNotificationProvider implements NotificationProvider {
         from,
         to,
         payload,
+        security: security as SmtpSecurity,
         user: user || undefined,
         password: password || undefined,
       });
@@ -60,13 +68,23 @@ export class EmailNotificationProvider implements NotificationProvider {
     from: string;
     to: string;
     payload: string;
+    security: SmtpSecurity;
     user?: string;
     password?: string;
   }): Promise<void> {
     return new Promise((resolve, reject) => {
-      const socket = connect({ host: input.host, port: input.port });
-      const commands: Array<{ line: string; replies: number[]; acceptsMessage?: boolean }> = [
-        { line: 'EHLO monitor-pfsense', replies: [250] },
+      let encrypted = input.security === 'tls' || (input.security === 'auto' && input.port === 465);
+      const tlsOptions = {
+        host: input.host,
+        servername: isIP(input.host) ? undefined : input.host,
+      };
+      let socket: Socket = encrypted
+        ? connectTls({ ...tlsOptions, port: input.port })
+        : connect({ host: input.host, port: input.port });
+      const commands: Array<{
+        line: string; replies: number[]; acceptsMessage?: boolean; ehlo?: boolean; startTls?: boolean;
+      }> = [
+        { line: 'EHLO monitor-pfsense', replies: [250], ehlo: true },
       ];
 
       if (input.user && input.password) {
@@ -89,8 +107,14 @@ export class EmailNotificationProvider implements NotificationProvider {
       let response = '';
       let expectedReplies = [220];
       let messageAccepted = false;
+      let replyLines: string[] = [];
+      let settled = false;
 
       const handleConnectionFailure = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        socket.destroy();
         if (messageAccepted) {
           resolve();
         } else {
@@ -99,8 +123,11 @@ export class EmailNotificationProvider implements NotificationProvider {
       };
 
       const sendNext = () => {
+        if (settled) return;
         const command = commands[index];
         if (!command) {
+          settled = true;
+          clearTimeout(deadline);
           socket.end();
           resolve();
           return;
@@ -108,11 +135,12 @@ export class EmailNotificationProvider implements NotificationProvider {
 
         index += 1;
         expectedReplies = command.replies;
+        replyLines = [];
         socket.write(`${command.line}\r\n`);
       };
 
-      socket.setEncoding('utf8');
-      socket.on('data', (chunk: string) => {
+      const handleData = (chunk: string) => {
+        if (settled) return;
         response += chunk;
         let endOfLine = response.indexOf('\n');
         while (endOfLine !== -1) {
@@ -121,32 +149,62 @@ export class EmailNotificationProvider implements NotificationProvider {
           endOfLine = response.indexOf('\n');
           const reply = /^(\d{3})([- ]|$)/.exec(line);
           if (!reply || !expectedReplies.includes(Number(reply[1]))) {
-            socket.destroy();
             handleConnectionFailure(new Error(`smtp error: ${line}`));
             return;
           }
-
+          replyLines.push(line);
           if (reply[2] !== '-') {
-            if (commands[index - 1]?.acceptsMessage) {
+            const command = commands[index - 1];
+            if (command?.ehlo && !encrypted && input.security !== 'none') {
+              if (replyLines.some((entry) => /^250[ -]STARTTLS(?:\s|$)/i.test(entry))) {
+                commands.splice(index, 0, { line: 'STARTTLS', replies: [220], startTls: true });
+              } else if (input.security === 'starttls') {
+                handleConnectionFailure(new Error('SMTP server does not advertise STARTTLS'));
+                return;
+              }
+            }
+            if (command?.startTls) {
+              // Stop reading plaintext before TLS, then repeat EHLO after the handshake.
+              socket.removeListener('data', handleData);
+              socket.removeListener('error', handleConnectionFailure);
+              socket.removeListener('close', handleClose);
+              socket.removeListener('timeout', handleTimeout);
+              socket.setTimeout(0);
+              response = '';
+              const secureSocket = connectTls({ ...tlsOptions, socket });
+              socket = secureSocket;
+              attachSocket();
+              secureSocket.once('secureConnect', () => {
+                encrypted = true;
+                commands.splice(index, 0, { line: 'EHLO monitor-pfsense', replies: [250], ehlo: true });
+                sendNext();
+              });
+              return;
+            }
+            if (command?.acceptsMessage) {
               // DATA has succeeded. A later QUIT failure must not resend the message.
               messageAccepted = true;
             }
             sendNext();
           }
         }
-      });
+      };
 
       const handleTimeout = () => {
-        socket.destroy();
         handleConnectionFailure(new Error('smtp timeout'));
       };
       const deadline = setTimeout(handleTimeout, 30_000);
-      socket.setTimeout(10_000, handleTimeout);
-      socket.on('error', handleConnectionFailure);
-      socket.once('close', () => {
-        clearTimeout(deadline);
+      const handleClose = () => {
         handleConnectionFailure(new Error('smtp connection closed before completion'));
-      });
+      };
+      const attachSocket = () => {
+        socket.setEncoding('utf8');
+        socket.on('data', handleData);
+        socket.setTimeout(10_000, handleTimeout);
+        socket.on('error', handleConnectionFailure);
+        socket.once('close', handleClose);
+      };
+      attachSocket();
     });
   }
 }

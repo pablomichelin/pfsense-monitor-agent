@@ -460,3 +460,5 @@ Ao encerrar uma trilha relevante:
 - [207 — Confiabilidade de atualização, diagnóstico e recuperação de travas](207-CONFIABILIDADE-UPDATE-2026-11-02.md)
 - [209 — Recuperação de 24 dos 32 agentes e pendências de acesso](209-RECUPERACAO-DOS-32-AGENTES-2026-11-02.md)
 - [210 — Canal independente para reinício de serviços](210-PLANO-CANAL-INDEPENDENTE-RECUPERACAO-2026-11-02.md)
+
+- [212 — Correção dos dezoito achados, validação e publicação de 29/12/2026](212-CORRECOES-DEZOITO-ACHADOS-2026-12-29.md).

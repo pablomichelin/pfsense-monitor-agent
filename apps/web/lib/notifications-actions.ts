@@ -62,10 +62,11 @@ function buildChannelPayload(formData: FormData): {
   if (type === 'email') {
     config_public.smtp_host = String(formData.get('smtp_host') ?? '').trim();
     config_public.smtp_port = Number(formData.get('smtp_port') ?? 587);
+    config_public.smtp_security = String(formData.get('smtp_security') ?? 'auto');
     config_public.from = String(formData.get('from') ?? '').trim();
     config_public.to = String(formData.get('to') ?? '').trim();
     const smtpUser = parseOptionalSecret(formData.get('smtp_user'));
-    const smtpPassword = parseOptionalSecret(formData.get('smtp_password'));
+    const smtpPassword = String(formData.get('smtp_password') ?? '');
     if (smtpUser) {
       secrets.smtp_user = smtpUser;
     }
@@ -80,6 +81,12 @@ function buildChannelPayload(formData: FormData): {
     if (botToken) {
       secrets.bot_token = botToken;
     }
+  }
+
+  const secretNames = type === 'email' ? ['smtp_user', 'smtp_password']
+    : type === 'telegram' ? ['bot_token'] : ['auth_header'];
+  for (const name of secretNames) {
+    if (formData.get(`remove_${name}`) === 'on') secrets[name] = null;
   }
 
   return {

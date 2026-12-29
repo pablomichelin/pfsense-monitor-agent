@@ -128,7 +128,7 @@ export class MfaService {
     code: string;
     ipAddress?: string;
   }): Promise<{ recovery_codes: string[] }> {
-    const { user, recoveryCodes } = await this.prisma.$transaction(async (tx) => {
+    const recoveryCodes = await this.prisma.$transaction(async (tx) => {
       const user = await this.readLockedEnrollmentUser(tx, input.userId);
       if (user.mfaEnabled) {
         throw new BadRequestException('MFA already enabled');
@@ -159,16 +159,15 @@ export class MfaService {
           mfaFailedWindowStart: null,
         },
       });
-      return { user, recoveryCodes };
-    });
-
-    await this.auditService.record({
-      actorId: user.id,
-      actorRole: user.role,
-      action: 'auth.mfa.enabled',
-      targetType: 'user',
-      targetId: user.id,
-      ipAddress: input.ipAddress,
+      await this.auditService.record({
+        actorId: user.id,
+        actorRole: user.role,
+        action: 'auth.mfa.enabled',
+        targetType: 'user',
+        targetId: user.id,
+        ipAddress: input.ipAddress,
+      }, tx);
+      return recoveryCodes;
     });
 
     return { recovery_codes: recoveryCodes };

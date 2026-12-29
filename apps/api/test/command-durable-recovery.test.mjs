@@ -418,6 +418,9 @@ function atomicBackupOwnershipFixture({ rejectEnqueue = false, rejectOwnership =
         return structuredClone(f.state.account);
       },
     } };
+    currentTx.technicianNodeAccount.upsert = async ({ update }) => currentTx.technicianNodeAccount.update({
+      where: { id: f.state.account.id }, data: update,
+    });
     const output = await fn(currentTx);
     committed = structuredClone(f.state);
     return output;
